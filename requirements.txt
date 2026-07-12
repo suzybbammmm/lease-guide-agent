@@ -1,0 +1,4 @@
+python-dotenv
+requests
+pdf2image          # PDF → 이미지 변환용
+Pillow
