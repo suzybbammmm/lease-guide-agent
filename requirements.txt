@@ -1,3 +1,6 @@
+fastapi            # FastAPI 웹 프레임워크
+uvicorn[standard]  # ASGI 서버
+python-multipart   # 파일 업로드용
 python-dotenv
 requests
 pdf2image          # PDF → 이미지 변환용
