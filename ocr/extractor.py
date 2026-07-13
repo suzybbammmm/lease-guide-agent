@@ -7,10 +7,11 @@ load_dotenv()
 # .env에 넣어둔 값 불러오기
 OCR_URL    = os.getenv("CLOVA_OCR_URL")    # API Gateway URL
 SECRET_KEY = os.getenv("CLOVA_SECRET_KEY") # Secret Key
+POPPLER_PATH = os.getenv("POPPLER_PATH")   # poppler bin 폴더 (PATH 미등록 시 사용)
 
 def pdf_to_base64(pdf_path: str, page: int = 0) -> str:
     """PDF 첫 페이지를 이미지로 변환 후 base64 인코딩"""
-    images = convert_from_path(pdf_path, dpi=200)
+    images = convert_from_path(pdf_path, dpi=200, poppler_path=POPPLER_PATH)
     img = images[page]
     
     # 임시 이미지로 저장 후 base64 변환
@@ -55,7 +56,7 @@ def extract_text(ocr_result: dict) -> str:
 
 def get_pdf_page_count(pdf_path: str) -> int:
     """PDF 총 페이지 수 반환"""
-    images = convert_from_path(pdf_path, dpi=72)  # 빠른 카운트를 위해 낮은 DPI
+    images = convert_from_path(pdf_path, dpi=72, poppler_path=POPPLER_PATH)  # 빠른 카운트를 위해 낮은 DPI
     return len(images)
 
 def process_all_pages(pdf_path: str, output_path: str):
