@@ -1,0 +1,397 @@
+/* [CSS] C담당. A/B는 수정하지 않음. */
+
+:root {
+  --blue: #1a56db;
+  --blue-light: #e8f0fe;
+  --blue-dark: #123a9c;
+  --white: #ffffff;
+  --gray-50: #f7f8fa;
+  --gray-100: #eef0f3;
+  --gray-300: #d7dbe1;
+  --gray-500: #8a90a0;
+  --gray-700: #4b5163;
+  --text: #1f2430;
+
+  --red: #d93025;
+  --red-bg: #fdeceb;
+  --yellow: #b9860a;
+  --yellow-bg: #fdf3da;
+  --green: #1e8e3e;
+  --green-bg: #e6f6ea;
+
+  --radius: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  background: var(--white);
+  color: var(--text);
+  padding-bottom: 96px; /* 모바일 하단 고정 취소 영역과 겹치지 않도록 여백 확보 */
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ===================== 헤더 ===================== */
+#app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--gray-100);
+}
+
+#service-name {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--blue-dark);
+  margin: 0;
+}
+
+#status-chip {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--blue-light);
+  color: var(--blue-dark);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ===================== 계약 취소 영역 (항상 보임) ===================== */
+#cancel-area {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 10px 20px;
+  background: var(--gray-50);
+  border-bottom: 1px solid var(--gray-100);
+}
+
+#cancel-btn {
+  background: var(--white);
+  color: var(--red);
+  border: 1.5px solid var(--red);
+  border-radius: var(--radius);
+  padding: 8px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#cancel-btn:hover {
+  background: var(--red-bg);
+}
+
+#privacy-notice {
+  margin: 0;
+  font-size: 12px;
+  color: var(--gray-500);
+  text-align: right;
+  max-width: 420px;
+}
+
+/* ===================== 탭 네비게이션 ===================== */
+#tab-nav {
+  display: flex;
+  gap: 4px;
+  padding: 12px 20px 0;
+  border-bottom: 1px solid var(--gray-100);
+}
+
+.tab-btn {
+  flex: 1;
+  padding: 12px 8px;
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--gray-500);
+  cursor: pointer;
+}
+
+.tab-btn:hover {
+  color: var(--blue);
+}
+
+.tab-btn.active {
+  color: var(--blue);
+  border-bottom-color: var(--blue);
+}
+
+/* ===================== 탭 패널 공통 ===================== */
+#tab-panels {
+  padding: 20px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.tab-panel {
+  display: block;
+}
+
+.field-group {
+  margin-bottom: 18px;
+}
+
+.field-group label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gray-700);
+  margin-bottom: 6px;
+}
+
+input[type="text"],
+input[type="number"],
+input[type="date"],
+input[type="file"] {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius);
+  font-size: 14px;
+  color: var(--text);
+  background: var(--white);
+}
+
+input:focus {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--blue-light);
+}
+
+button {
+  font-family: inherit;
+}
+
+#analyze-btn,
+#cross-check-btn,
+#chat-send,
+#move-in-date-save-btn,
+#lease-type-jeonse-btn,
+#lease-type-wolse-btn {
+  background: var(--blue);
+  color: var(--white);
+  border: none;
+  border-radius: var(--radius);
+  padding: 10px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#analyze-btn:hover,
+#cross-check-btn:hover,
+#chat-send:hover,
+#move-in-date-save-btn:hover,
+#lease-type-jeonse-btn:hover,
+#lease-type-wolse-btn:hover {
+  background: var(--blue-dark);
+}
+
+/* 일반 안내 문구 (중립 톤) */
+.notice {
+  font-size: 12.5px;
+  color: var(--gray-700);
+  background: var(--gray-50);
+  border: 1px solid var(--gray-100);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-top: 8px;
+}
+
+/* ===================== 위험도 배지 ===================== */
+.risk-badge {
+  display: inline-block;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.risk-badge.high,
+.risk-badge[data-risk="high"] {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.risk-badge.medium,
+.risk-badge[data-risk="medium"] {
+  background: var(--yellow-bg);
+  color: var(--yellow);
+}
+
+.risk-badge.low,
+.risk-badge[data-risk="low"] {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+#contract-summary {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text);
+  margin: 0 0 16px;
+}
+
+#result {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--gray-100);
+}
+
+#result > div:not(:empty) {
+  margin-bottom: 16px;
+}
+
+/* ===================== 전세/월세 확인 영역 ===================== */
+#lease-type-clarify {
+  margin-top: 16px;
+  padding: 14px;
+  background: var(--blue-light);
+  border-radius: var(--radius);
+}
+
+#lease-type-clarify p {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--blue-dark);
+}
+
+#lease-type-clarify button {
+  margin-right: 8px;
+}
+
+/* ===================== 소유자-임대인 확인 ===================== */
+#cross-check-result {
+  margin-top: 12px;
+}
+
+.reference-line {
+  font-size: 12.5px;
+  color: var(--gray-500);
+  margin-top: 8px;
+}
+
+/* ===================== 특약검토 탭 ===================== */
+#clause-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.weak-evidence-line {
+  background: var(--blue-light);
+  color: var(--blue-dark);
+  border: 1px solid var(--blue-light);
+}
+
+/* ===================== 일정 탭 ===================== */
+#deadline-disclaimer {
+  font-size: 12.5px;
+  color: var(--gray-700);
+  background: var(--gray-50);
+  border: 1px solid var(--gray-100);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 0 0 16px;
+}
+
+#deadline-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#move-in-date-section {
+  margin-top: 16px;
+  padding: 14px;
+  background: var(--gray-50);
+  border-radius: var(--radius);
+}
+
+#move-in-date-section label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: var(--gray-700);
+}
+
+#move-in-date-section input[type="date"] {
+  width: auto;
+  display: inline-block;
+  margin-right: 8px;
+}
+
+/* ===================== 채팅 탭 ===================== */
+#panel-chat {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 220px);
+  min-height: 320px;
+}
+
+#chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid var(--gray-100);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-bottom: 12px;
+  background: var(--gray-50);
+}
+
+#chat-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+#chat-input {
+  flex: 1;
+}
+
+/* ===================== 모바일 ===================== */
+@media (max-width: 640px) {
+  body {
+    padding-bottom: 120px;
+  }
+
+  #cancel-area {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    background: var(--white);
+    border-top: 1px solid var(--gray-100);
+    border-bottom: none;
+    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
+    z-index: 100;
+  }
+
+  #cancel-btn {
+    width: 100%;
+  }
+
+  #privacy-notice {
+    text-align: center;
+    max-width: none;
+  }
+
+  #tab-panels {
+    padding: 16px;
+  }
+}

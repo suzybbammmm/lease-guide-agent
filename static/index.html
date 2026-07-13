@@ -1,0 +1,136 @@
+<!-- [HTML] C담당. A/B는 수정하지 않음. -->
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>계약할래말래</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+  <!-- 상단 헤더: 서비스명 + 진행 상태 칩 -->
+  <header id="app-header">
+    <h1 id="service-name">계약할래말래</h1>
+    <!--
+      status-chip: 백엔드가 내려주는 9개 상태 중 하나를 한글 라벨로 표시.
+      예시 상태값(참고용, 실제 값은 백엔드/A·B 로직에서 채움):
+      접수 대기 / 파일 업로드 중 / OCR 처리 중 / 계약서 검토 중 /
+      교차검증 중 / 특약 검토 중 / 질문 답변 중 / 완료 / 계약 취소됨
+    -->
+    <span id="status-chip" data-status="reviewing">계약서 검토 중</span>
+  </header>
+
+  <!-- 탭 어디서나 항상 보이는 계약 취소 영역 (탭 영역 밖) -->
+  <div id="cancel-area">
+    <button id="cancel-btn" type="button">계약 취소</button>
+    <p id="privacy-notice">계약취소 또는 세션 종료 시 업로드한 원본 파일은 즉시 삭제되고, 이후에는 개인정보가 제거된 이벤트 로그만 보관돼요.</p>
+  </div>
+
+  <!-- 상단 탭 네비게이션 -->
+  <nav id="tab-nav">
+    <button id="tab-chat" class="tab-btn active" type="button" data-target="panel-chat">채팅</button>
+    <button id="tab-upload" class="tab-btn" type="button" data-target="panel-upload">업로드</button>
+    <button id="tab-clause" class="tab-btn" type="button" data-target="panel-clause">특약검토</button>
+    <button id="tab-calendar" class="tab-btn" type="button" data-target="panel-calendar">일정</button>
+  </nav>
+
+  <main id="tab-panels">
+
+    <!-- ===================== 채팅 탭 ===================== -->
+    <section id="panel-chat" class="tab-panel">
+      <div id="chat-messages"></div>
+      <div id="chat-input-row">
+        <input id="chat-input" type="text" placeholder="궁금한 점을 물어보세요">
+        <button id="chat-send" type="button">전송</button>
+      </div>
+    </section>
+
+    <!-- ===================== 업로드 탭 ===================== -->
+    <section id="panel-upload" class="tab-panel hidden">
+
+      <div class="field-group">
+        <label for="file-input">등기부등본 · 임대차계약서 업로드</label>
+        <input id="file-input" type="file" accept="application/pdf" multiple>
+        <p id="pdf-only-notice" class="notice">PDF 파일만 업로드할 수 있어요. 이미지 업로드는 아직 지원하지 않아요.</p>
+      </div>
+
+      <div class="field-group">
+        <label for="market-price">시세 (필수)</label>
+        <input id="market-price" type="number" placeholder="예: 300000000" required>
+      </div>
+
+      <div class="field-group">
+        <label for="senior-lien-amount">선순위 금액 (선택)</label>
+        <input id="senior-lien-amount" type="number" placeholder="예: 50000000">
+      </div>
+
+      <button id="analyze-btn" type="button">분석 시작</button>
+
+      <div id="result">
+        <div id="risk-badge" class="risk-badge"></div>
+        <p id="contract-summary"></p>
+        <div id="risk-items"></div>
+        <div id="questions"></div>
+        <div id="guide"></div>
+      </div>
+
+      <!-- 전세/월세가 문서상 불명확할 때만 노출 -->
+      <div id="lease-type-clarify" class="hidden">
+        <p>전세인가요, 월세인가요?</p>
+        <button id="lease-type-jeonse-btn" type="button" data-lease-type="전세">전세</button>
+        <button id="lease-type-wolse-btn" type="button" data-lease-type="월세">월세</button>
+      </div>
+
+      <div id="missing-fields"></div>
+
+      <div id="low-confidence-fields"></div>
+
+      <button id="cross-check-btn" type="button">소유자-임대인 확인</button>
+      <div id="cross-check-result">
+        <p id="single-doc-warning" class="notice hidden">두 문서를 모두 업로드해야 소유자-임대인 확인이 가능해요.</p>
+        <div id="owner-landlord-compare"></div>
+        <p id="tenant-name-reference" class="reference-line"></p>
+      </div>
+
+    </section>
+
+    <!-- ===================== 특약검토 탭 ===================== -->
+    <section id="panel-clause" class="tab-panel hidden">
+      <div id="clause-cards"></div>
+      <p id="no-special-terms-notice" class="notice hidden">이 계약서에는 별도 특약사항이 없어요.</p>
+      <!-- 카드 안에 삽입할 보조 문구 템플릿 (판단 근거 부족 시 JS가 카드에 복제) -->
+      <template id="weak-evidence-notice">
+        <p class="notice weak-evidence-line">이 조항은 위험 여부를 단정하기 어려워요. 전문가 확인을 권해요.</p>
+      </template>
+    </section>
+
+    <!-- ===================== 일정 탭 ===================== -->
+    <section id="panel-calendar" class="tab-panel hidden">
+      <p id="deadline-disclaimer">모든 일정 안내는 참고용이며 공식 확인이 필요해요.</p>
+      <div id="deadline-cards"></div>
+
+      <!-- 실제 입주일을 시스템이 모를 때만 노출 -->
+      <div id="move-in-date-section" class="hidden">
+        <label for="move-in-date-input">실제 입주일</label>
+        <input id="move-in-date-input" type="date">
+        <button id="move-in-date-save-btn" type="button">저장</button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 탭 전환 구조(표시/숨김)만 담당하는 최소 스크립트. 업무 로직은 script.js(A/B 담당)에서 처리 -->
+  <script>
+    document.querySelectorAll('.tab-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
+        document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.add('hidden'); });
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.target).classList.remove('hidden');
+      });
+    });
+  </script>
+  <script src="/static/script.js"></script>
+</body>
+</html>
