@@ -43,7 +43,11 @@ temp_page.jpg
 *.png
 
 # Output files
-data/
+data/**/*.txt
+data/**/*.pdf
+data/**/*.json
+data/**/*.csv
+data/**/*.xlsx
 output/
 
 # OS
