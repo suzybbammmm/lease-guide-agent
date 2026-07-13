@@ -2,3 +2,9 @@ python-dotenv
 requests
 pdf2image          # PDF → 이미지 변환용
 Pillow
+langchain           # RAG 파이프라인
+langchain-community # DirectoryLoader, FAISS 등
+langchain-text-splitters # RecursiveCharacterTextSplitter
+langchain-huggingface # HuggingFaceEmbeddings
+faiss-cpu           # 벡터DB
+sentence-transformers # ko-sroberta 임베딩 모델 백엔드
