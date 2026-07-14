@@ -53,3 +53,5 @@ output/
 # OS
 .DS_Store
 Thumbs.db
+
+faiss_index/

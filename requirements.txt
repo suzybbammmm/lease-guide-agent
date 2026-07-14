@@ -1,4 +1,13 @@
+fastapi            # FastAPI 웹 프레임워크
+uvicorn[standard]  # ASGI 서버
+python-multipart   # 파일 업로드용
 python-dotenv
 requests
 pdf2image          # PDF → 이미지 변환용
 Pillow
+langchain           # RAG 파이프라인
+langchain-community # DirectoryLoader, FAISS 등
+langchain-text-splitters # RecursiveCharacterTextSplitter
+langchain-huggingface # HuggingFaceEmbeddings
+faiss-cpu           # 벡터DB
+sentence-transformers # ko-sroberta 임베딩 모델 백엔드
