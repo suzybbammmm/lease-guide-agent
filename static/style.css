@@ -770,3 +770,364 @@ button {
     max-width: 100%;
   }
 }
+
+/* =========================================================
+   추가 스타일 (index.html에서 이동)
+   ========================================================= */
+
+/* 앱 타이틀 로고 */
+#app-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#app-title .app-logo {
+  flex-shrink: 0;
+  display: block;
+}
+
+#app-title .app-title-text {
+  font-family: 'Jua', 'Pretendard', sans-serif;
+  font-size: 20px;
+  font-weight: 400;
+  color: #000;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+/* 일정 단계 버튼 */
+#right-schedule-banner .schedule-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#right-schedule-banner .schedule-step-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #f5f5f5;
+  color: #999;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  opacity: 0.6;
+}
+
+#right-schedule-banner .schedule-step-btn .step-badge {
+  font-size: 11px;
+  color: inherit;
+  min-width: 44px;
+}
+
+#right-schedule-banner .schedule-step-btn .schedule-label {
+  flex: 1;
+}
+
+#right-schedule-banner .schedule-item.is-done .schedule-step-btn {
+  background: #fff;
+  border-color: #ccc;
+  color: #555;
+  opacity: 0.85;
+  cursor: pointer;
+}
+
+#right-schedule-banner .schedule-item.is-current .schedule-step-btn {
+  background: #2a9d5c;
+  border-color: #2a9d5c;
+  color: #fff;
+  font-weight: 700;
+  opacity: 1;
+  cursor: pointer;
+  box-shadow: 0 0 0 2px rgba(42, 157, 92, 0.25);
+}
+
+#right-schedule-banner .schedule-item.is-skipped .schedule-step-btn {
+  background: #f5f5f5;
+  color: #bbb;
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+#right-schedule-banner .schedule-step-btn:disabled {
+  cursor: default;
+}
+
+#right-schedule-banner .date-field {
+  display: none;
+}
+
+#right-schedule-banner .date-field.is-active {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 시세/선순위 금액 입력 */
+.input-with-unit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.input-with-unit input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-with-unit .field-unit {
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+/* 레이아웃 조정 */
+html, body {
+  height: 100%;
+}
+
+#app-layout {
+  display: flex;
+  align-items: stretch;
+  height: calc(100vh - 64px);
+}
+
+#main-chat-area {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+#chat-scroll-area {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 12px;
+}
+
+#chat-input-area {
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  background: #fff;
+  border-top: 1px solid #e5e5e5;
+}
+
+#chat-input-area #chat-input {
+  flex: 1;
+  resize: none;
+  max-height: 120px;
+}
+
+/* OCR 인식 결과 수정 UI */
+.field-group-hint {
+  font-size: 13px;
+  color: #666;
+  margin-bottom: 10px;
+  line-height: 1.5;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin: 0 3px;
+  vertical-align: middle;
+}
+
+.needs-review-swatch {
+  background: #fff3b0;
+  border: 1px solid #e0c200;
+}
+
+.ocr-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ocr-field {
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fafafa;
+}
+
+.ocr-field.needs-review {
+  background: #fffbe0;
+  border-color: #e0c200;
+}
+
+.ocr-field.risk-field {
+  border-color: #f0b0b0;
+}
+
+.ocr-field-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.ocr-field-label {
+  font-weight: 700;
+  font-size: 13.5px;
+}
+
+.ocr-field-source {
+  font-size: 11px;
+  color: #999;
+}
+
+.confidence-badge {
+  font-size: 11px;
+  color: #8a6d00;
+  background: #fff0a8;
+  border: 1px solid #e0c200;
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+
+.field-hint-text {
+  font-size: 11.5px;
+  color: #b45309;
+  margin-top: 4px;
+}
+
+.field-sub-label {
+  font-size: 11px;
+  color: #777;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.field-sub-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.field-sub-row > div {
+  flex: 1;
+  min-width: 120px;
+}
+
+/* 위험 항목 토글 */
+.risk-toggle-group {
+  display: inline-flex;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.risk-toggle-btn {
+  border: none;
+  background: #fff;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+  color: #666;
+}
+
+.risk-toggle-btn + .risk-toggle-btn {
+  border-left: 1px solid #ccc;
+}
+
+.risk-toggle-btn[aria-pressed="true"] {
+  background: #2a9d5c;
+  color: #fff;
+  font-weight: 700;
+}
+
+.risk-toggle-btn[data-choice="미확인"][aria-pressed="true"] {
+  background: #999;
+}
+
+.risk-toggle-btn[data-choice="있음"][aria-pressed="true"] {
+  background: #d9534f;
+}
+
+.risk-unconfirmed-note {
+  font-size: 11.5px;
+  color: #b91c1c;
+  margin-top: 4px;
+}
+
+/* 원문 이미지 대조 */
+.ocr-crop-toggle {
+  font-size: 11.5px;
+  color: #2a6fd6;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  margin-top: 4px;
+  text-decoration: underline;
+}
+
+.ocr-crop-placeholder {
+  margin-top: 6px;
+  border: 1px dashed #bbb;
+  border-radius: 6px;
+  background: #fff;
+  color: #999;
+  font-size: 11.5px;
+  padding: 14px;
+  text-align: center;
+}
+
+/* 교차검증 비교 */
+.cross-compare-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.cross-compare-value {
+  flex: 1;
+  min-width: 140px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: #fff;
+  font-size: 13px;
+}
+
+.cross-compare-value .source-tag {
+  display: block;
+  font-size: 10.5px;
+  color: #999;
+  margin-bottom: 2px;
+}
+
+.ocr-field.mismatch {
+  background: #fdeceb;
+  border-color: #d9534f;
+}
+
+.cross-compare-choice {
+  margin-top: 6px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.cross-compare-choice input[type="text"] {
+  flex: 1;
+  min-width: 120px;
+}

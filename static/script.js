@@ -624,5 +624,388 @@
 
     // 페이지 진입 시 일정 카드 최초 1회 로드 (엔드포인트 미구현 시 조용히 무시)
     refreshDeadlines();
+
+    // 초기 단계 표시 설정
+    applyStepVisibility(window.currentActiveStep || 2);
   });
 })();
+
+// ============================================
+// 추가 함수들 (index.html에서 이동)
+// ============================================
+
+// 현재 단계(step)와 관련된 날짜 입력칸만 노출합니다.
+function showDateFieldsForStage(step) {
+  document.querySelectorAll("#right-schedule-banner .date-field").forEach((el) => {
+    el.classList.toggle("is-active", Number(el.dataset.step) === Number(step));
+  });
+}
+
+// 지금 진행중인 단계 번호(1~8)를 어디서든 참조할 수 있도록 저장해둡니다.
+window.currentActiveStep = 2;
+
+// data-step-visible="N" 이 붙은 패널을 "현재 단계가 N 이상이면 노출"로 관리합니다.
+function applyStepVisibility(step) {
+  window.currentActiveStep = Number(step);
+  document.querySelectorAll("#chat-scroll-area [data-step-visible]").forEach((el) => {
+    const threshold = Number(el.dataset.stepVisible);
+    el.classList.toggle("hidden", Number(step) < threshold);
+  });
+  scrollChatToBottom();
+}
+
+// 대화창을 맨 아래로 스크롤합니다.
+function scrollChatToBottom() {
+  const scrollArea = document.getElementById("chat-scroll-area");
+  if (!scrollArea) return;
+  requestAnimationFrame(() => {
+    scrollArea.scrollTop = scrollArea.scrollHeight;
+  });
+}
+
+// 예외 상황 카드 표시
+function showExceptionCard(type) {
+  const card = document.querySelector(`.exception-card[data-type="${type}"]`);
+  if (!card) return;
+  card.classList.remove("hidden");
+  scrollChatToBottom();
+}
+
+function hideExceptionCard(type) {
+  const card = document.querySelector(`.exception-card[data-type="${type}"]`);
+  if (!card) return;
+  card.classList.add("hidden");
+}
+
+// 백엔드 get_step_banner()의 반환값을 받아 일정 배너를 렌더링합니다.
+window.renderScheduleBanner = function renderScheduleBanner(bannerItems) {
+  let currentStep = null;
+
+  bannerItems.forEach((item) => {
+    const li = document.querySelector(
+      `#schedule-list .schedule-item[data-step="${item.step}"]`
+    );
+    if (!li) return;
+
+    const btn = li.querySelector(".schedule-step-btn");
+    li.classList.remove("is-done", "is-current", "is-upcoming", "is-skipped");
+
+    switch (item.status) {
+      case "완료":
+        li.classList.add("is-done");
+        btn.disabled = false;
+        break;
+      case "진행중":
+        li.classList.add("is-current");
+        btn.disabled = false;
+        currentStep = item.step;
+        break;
+      case "건너뜀":
+        li.classList.add("is-skipped");
+        btn.disabled = true;
+        break;
+      default: // 예정
+        li.classList.add("is-upcoming");
+        btn.disabled = true;
+    }
+  });
+
+  if (currentStep !== null) {
+    showDateFieldsForStage(currentStep);
+    applyStepVisibility(currentStep);
+  }
+};
+
+// ============================================
+// OCR 인식 결과 수정 UI 관련 함수들
+// ============================================
+
+const OCR_REVIEW_CONFIDENCE_THRESHOLD = 0.9;
+
+window.fieldEditLog = [];
+function recordFieldEdit(fieldId, label, ocrValue, userValue) {
+  window.fieldEditLog.push({
+    fieldId,
+    label,
+    ocrValue: ocrValue ?? null,
+    userValue,
+    editedAt: new Date().toISOString(),
+  });
+}
+window.getFieldEditLog = () => window.fieldEditLog;
+
+function escapeHtmlForOcr(str) {
+  return String(str ?? "").replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
+// 등기부등본 자동인식 항목
+const REGISTRY_FIELD_DEFS = [
+  { id: "reg_location", label: "소재지/지번", source: "표제부 OCR", inputType: "text", trigger: "특수문자·번지 표기 불일치" },
+  { id: "reg_area", label: "전유면적", source: "표제부 OCR", inputType: "number-unit", unit: "㎡", step: "0.01", trigger: "소수점 인식 오류" },
+  { id: "reg_owner_name", label: "소유자 성명", source: "갑구 OCR", inputType: "text", trigger: "한자/이체자, 흐린 스캔" },
+  { id: "reg_owner_ssn_front", label: "소유자 주민번호 앞자리", source: "갑구 OCR", inputType: "masked-digits", length: 6, trigger: "마스킹·번짐" },
+  { id: "reg_acquire_date", label: "소유권 취득일", source: "갑구 OCR", inputType: "date", trigger: "날짜 포맷 다양(YY.MM.DD 등)" },
+  { id: "reg_seizure", label: "압류/가압류/가처분/경매개시 여부", source: "갑구 키워드 매칭", inputType: "risk-toggle", trigger: "키워드 미검출·저신뢰도 매칭", risk: true },
+  { id: "reg_mortgage", label: "근저당권 설정 여부", source: "을구 OCR", inputType: "risk-toggle-amount", trigger: "다건 병기, 줄바꿈 깨짐", risk: true },
+  { id: "reg_mortgage_max_amount", label: "채권최고액", source: "을구 OCR", inputType: "number-unit", unit: "원", trigger: "금액 자릿수 오인식(가장 흔한 오류)" },
+  { id: "reg_mortgagee_name", label: "근저당권자명", source: "을구 OCR", inputType: "text", trigger: "은행명 축약 표기" },
+  { id: "reg_jeonse_right", label: "전세권/임차권 설정 여부", source: "을구 OCR", inputType: "toggle-priority", trigger: "설정일자 순서 오인식" },
+  { id: "reg_issue_date", label: "등기부 발급일자", source: "헤더 OCR", inputType: "date", trigger: "열람일 vs 발급일 혼동" },
+];
+
+// 표준계약서 자동인식 항목
+const CONTRACT_FIELD_DEFS = [
+  { id: "ct_landlord", label: "임대인 성명/주민번호/주소", source: "계약서 상단 OCR", inputType: "text-multi", subLabels: ["성명", "주민번호", "주소"], trigger: "자필 서명란 근접 텍스트 오인식" },
+  { id: "ct_tenant", label: "임차인 성명/주민번호", source: "계약서 상단 OCR", inputType: "text-multi", subLabels: ["성명", "주민번호"], trigger: "동일" },
+  { id: "ct_deposit", label: "보증금", source: "본문 OCR", inputType: "number-unit", unit: "원", trigger: "금액 오인식 최다 발생 지점" },
+  { id: "ct_rent", label: "월세/차임", source: "본문 OCR", inputType: "number-unit", unit: "원", trigger: "동일" },
+  { id: "ct_period", label: "계약기간(시작/종료)", source: "본문 OCR", inputType: "date-range", trigger: "연도 2자리 표기 등" },
+  { id: "ct_balance_date", label: "잔금 지급일", source: "본문 OCR", inputType: "date", trigger: "표 형태 셀 인식 오류" },
+  { id: "ct_special_terms", label: "특약사항 전문", source: "본문 OCR", inputType: "multiline-with-image", trigger: "줄바꿈·표 구조 깨짐 최다 발생" },
+  { id: "ct_agent", label: "중개사 성명/등록번호", source: "하단 OCR", inputType: "text-multi", subLabels: ["성명", "등록번호"], trigger: "도장·서명 겹침으로 인식 실패" },
+  { id: "ct_disclosure_attached", label: "중개대상물확인설명서 첨부 여부", source: "첨부파일 존재 체크", inputType: "checkbox", trigger: "자동 판별 불가, 원천적으로 수동 확인 권장" },
+];
+
+// 교차검증 항목
+const CROSS_CHECK_FIELD_DEFS = [
+  { id: "cc_owner_landlord_name", label: "소유자 성명 ↔ 임대인 성명", sourceA: "등기부 갑구", sourceB: "계약서" },
+  { id: "cc_owner_landlord_ssn", label: "소유자 주민번호 ↔ 임대인 주민번호", sourceA: "등기부 갑구", sourceB: "계약서" },
+  { id: "cc_address", label: "소재지 주소", sourceA: "등기부 표제부", sourceB: "계약서 부동산표시" },
+];
+
+// 위험 항목 토글
+function riskToggleHtml(fieldId, current) {
+  const value = current || "미확인";
+  const choices = ["있음", "없음", "미확인"];
+  return `
+    <div class="risk-toggle-group" role="radiogroup" aria-label="${fieldId}-toggle" data-field-id="${fieldId}" data-value="${value}">
+      ${choices.map((c) => `
+        <button type="button" class="risk-toggle-btn" data-choice="${c}"
+          aria-pressed="${c === value}" onclick="setRiskToggle('${fieldId}', '${c}', this)">${c}</button>
+      `).join("")}
+    </div>`;
+}
+
+function setRiskToggle(fieldId, choice, btnEl) {
+  const group = btnEl.closest(".risk-toggle-group");
+  const prevValue = group.dataset.value;
+  group.dataset.value = choice;
+  group.querySelectorAll(".risk-toggle-btn").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.choice === choice));
+  });
+  const field = group.closest(".ocr-field");
+  const note = field ? field.querySelector(".risk-unconfirmed-note") : null;
+  if (note) note.classList.toggle("hidden", choice !== "미확인");
+  if (prevValue !== choice) {
+    const label = field ? field.dataset.label : fieldId;
+    recordFieldEdit(fieldId, label, prevValue, choice);
+  }
+  const amountWrap = field ? field.querySelector(".risk-amount-wrap") : null;
+  if (amountWrap) amountWrap.classList.toggle("hidden", choice !== "있음");
+}
+
+function inputChangeHandler(el, fieldId, label) {
+  el.addEventListener("change", () => {
+    const ocrValue = el.dataset.ocrValue || "";
+    if (el.value !== ocrValue) recordFieldEdit(fieldId, label, ocrValue, el.value);
+  });
+}
+
+function cropViewHtml(fieldId, cropImageUrl) {
+  const imgHtml = cropImageUrl
+    ? `<img src="${escapeHtmlForOcr(cropImageUrl)}" alt="원본 이미지" style="max-width:100%;border-radius:4px;" />`
+    : "원본 스캔본에서 이 항목이 인식된 위치의 이미지가 여기 표시됩니다.";
+  return `
+    <button type="button" class="ocr-crop-toggle" onclick="this.nextElementSibling.classList.toggle('hidden')">원본 이미지 대조 보기</button>
+    <div class="ocr-crop-placeholder hidden" id="crop-${fieldId}">${imgHtml}</div>`;
+}
+
+function renderFieldRow(def, value) {
+  value = value || {};
+  const confidence = typeof value.confidence === "number" ? value.confidence : null;
+  const needsReview = confidence !== null && confidence < OCR_REVIEW_CONFIDENCE_THRESHOLD;
+  const classes = ["ocr-field"];
+  if (needsReview) classes.push("needs-review");
+  if (def.risk) classes.push("risk-field");
+
+  let inputHtml = "";
+  switch (def.inputType) {
+    case "text":
+      inputHtml = `<input type="text" value="${escapeHtmlForOcr(value.text)}" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}" />`;
+      break;
+    case "number-unit":
+      inputHtml = `<div class="input-with-unit">
+        <input type="number" step="${def.step || 1}" min="0" value="${escapeHtmlForOcr(value.text)}" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}" />
+        <span class="field-unit">${def.unit}</span>
+      </div>`;
+      break;
+    case "masked-digits":
+      inputHtml = `<input type="text" inputmode="numeric" maxlength="${def.length}" pattern="[0-9]{${def.length}}"
+        value="${escapeHtmlForOcr(value.text)}" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}" placeholder="${def.length}자리 숫자" />`;
+      break;
+    case "date":
+      inputHtml = `<input type="date" value="${escapeHtmlForOcr(value.text)}" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}" />`;
+      break;
+    case "date-range":
+      inputHtml = `<div class="field-sub-row">
+        <div><span class="field-sub-label">시작일</span><input type="date" value="${escapeHtmlForOcr(value.start)}" data-ocr-value="${escapeHtmlForOcr(value.start)}" id="f_${def.id}_start" /></div>
+        <div><span class="field-sub-label">종료일</span><input type="date" value="${escapeHtmlForOcr(value.end)}" data-ocr-value="${escapeHtmlForOcr(value.end)}" id="f_${def.id}_end" /></div>
+      </div>`;
+      break;
+    case "text-multi":
+      inputHtml = `<div class="field-sub-row">
+        ${def.subLabels.map((sl, i) => `
+          <div><span class="field-sub-label">${sl}</span>
+            <input type="text" value="${escapeHtmlForOcr((value.parts || [])[i])}" data-ocr-value="${escapeHtmlForOcr((value.parts || [])[i])}" id="f_${def.id}_${i}" />
+          </div>`).join("")}
+      </div>`;
+      break;
+    case "multiline-with-image":
+      inputHtml = `
+        <textarea rows="4" style="width:100%;resize:vertical;" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}">${escapeHtmlForOcr(value.text)}</textarea>
+        ${cropViewHtml(def.id, value.cropImageUrl)}`;
+      break;
+    case "checkbox":
+      inputHtml = `<label style="font-size:13px;"><input type="checkbox" ${value.checked ? "checked" : ""} id="f_${def.id}" /> 첨부됨</label>`;
+      break;
+    case "risk-toggle":
+      inputHtml = riskToggleHtml(def.id, value.text);
+      break;
+    case "risk-toggle-amount":
+      inputHtml = `
+        ${riskToggleHtml(def.id, value.text)}
+        <div class="risk-amount-wrap ${value.text === "있음" ? "" : "hidden"}" style="margin-top:6px;">
+          <span class="field-sub-label">설정금액</span>
+          <div class="input-with-unit">
+            <input type="number" min="0" value="${escapeHtmlForOcr(value.amount)}" data-ocr-value="${escapeHtmlForOcr(value.amount)}" id="f_${def.id}_amount" />
+            <span class="field-unit">원</span>
+          </div>
+        </div>`;
+      break;
+    case "toggle-priority":
+      inputHtml = `
+        ${riskToggleHtml(def.id, value.text)}
+        <div style="margin-top:6px;">
+          <span class="field-sub-label">순위</span>
+          <input type="number" min="1" style="width:80px;" value="${escapeHtmlForOcr(value.priority)}" data-ocr-value="${escapeHtmlForOcr(value.priority)}" id="f_${def.id}_priority" />
+        </div>`;
+      break;
+    default:
+      inputHtml = `<input type="text" value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}" />`;
+  }
+
+  const badge = needsReview
+    ? `<span class="confidence-badge">확인 필요 · ${Math.round(confidence * 100)}%</span>`
+    : (confidence !== null ? `<span class="ocr-field-source">신뢰도 ${Math.round(confidence * 100)}%</span>` : "");
+
+  const riskNote = def.risk
+    ? `<p class="risk-unconfirmed-note ${(value.text || "미확인") !== "미확인" ? "hidden" : ""}">
+         ⚠ 아직 확인되지 않았습니다. "있음/없음" 중 하나를 직접 선택해야 다음 단계로 진행할 수 있어요.
+       </p>`
+    : "";
+
+  return `
+    <div class="${classes.join(" ")}" data-field-id="${def.id}" data-label="${escapeHtmlForOcr(def.label)}">
+      <div class="ocr-field-head">
+        <span class="ocr-field-label">${escapeHtmlForOcr(def.label)}</span>
+        <span class="ocr-field-source">${escapeHtmlForOcr(def.source || "")}</span>
+        ${badge}
+      </div>
+      ${inputHtml}
+      ${needsReview ? `<p class="field-hint-text">⚠ ${escapeHtmlForOcr(def.trigger || "자동 인식 결과를 확인해주세요.")}</p>` : ""}
+      ${riskNote}
+      ${["text", "number-unit", "masked-digits", "date"].includes(def.inputType) ? cropViewHtml(def.id, value.cropImageUrl) : ""}
+    </div>`;
+}
+
+function renderFieldGroup(containerId, defs, valuesById) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  valuesById = valuesById || {};
+  container.innerHTML = defs.map((def) => renderFieldRow(def, valuesById[def.id])).join("");
+  defs.forEach((def) => {
+    container.querySelectorAll(`[data-field-id="${def.id}"] input, [data-field-id="${def.id}"] textarea`)
+      .forEach((el) => inputChangeHandler(el, def.id, def.label));
+  });
+}
+
+window.renderRegistryFields = function renderRegistryFields(registryData) {
+  renderFieldGroup("registry-field-group", REGISTRY_FIELD_DEFS, registryData);
+};
+
+window.renderContractFields = function renderContractFields(contractData) {
+  renderFieldGroup("contract-field-group", CONTRACT_FIELD_DEFS, contractData);
+};
+
+window.renderCrossCheckFields = function renderCrossCheckFields(valuesById) {
+  const container = document.getElementById("cross-check-field-group");
+  if (!container) return;
+  valuesById = valuesById || {};
+  container.innerHTML = CROSS_CHECK_FIELD_DEFS.map((def) => {
+    const v = valuesById[def.id] || {};
+    const match = v.a && v.b && v.a === v.b;
+    const mismatchCls = v.a && v.b && !match ? "mismatch" : "";
+    return `
+      <div class="ocr-field ${mismatchCls}" data-field-id="${def.id}">
+        <div class="ocr-field-head">
+          <span class="ocr-field-label">${escapeHtmlForOcr(def.label)}</span>
+          ${match ? `<span class="ocr-field-source" style="color:#2a9d5c;">✔ 일치</span>` : (v.a && v.b ? `<span class="confidence-badge">⚠ 불일치</span>` : "")}
+        </div>
+        <div class="cross-compare-row">
+          <div class="cross-compare-value"><span class="source-tag">${escapeHtmlForOcr(def.sourceA)}</span>${escapeHtmlForOcr(v.a) || "-"}</div>
+          <div class="cross-compare-value"><span class="source-tag">${escapeHtmlForOcr(def.sourceB)}</span>${escapeHtmlForOcr(v.b) || "-"}</div>
+        </div>
+        ${!match ? `
+          <div class="cross-compare-choice">
+            <label><input type="radio" name="choice_${def.id}" value="a" onchange="recordFieldEdit('${def.id}', '${escapeHtmlForOcr(def.label)}', null, '${escapeHtmlForOcr(v.a)}(등기부 값 채택)')" /> 등기부 값 사용</label>
+            <label><input type="radio" name="choice_${def.id}" value="b" onchange="recordFieldEdit('${def.id}', '${escapeHtmlForOcr(def.label)}', null, '${escapeHtmlForOcr(v.b)}(계약서 값 채택)')" /> 계약서 값 사용</label>
+            <input type="text" placeholder="직접 입력" onchange="recordFieldEdit('${def.id}', '${escapeHtmlForOcr(def.label)}', null, this.value)" />
+          </div>` : ""}
+      </div>`;
+  }).join("");
+};
+
+function hasUnconfirmedRiskFields(containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return false;
+  return Array.from(container.querySelectorAll(".risk-toggle-group"))
+    .some((g) => g.dataset.value === "미확인" || !g.dataset.value);
+}
+
+window.canProceedFromRegistryFields = function canProceedFromRegistryFields() {
+  return !hasUnconfirmedRiskFields("registry-field-group");
+};
+
+// 데모용 초기 렌더링
+document.addEventListener("DOMContentLoaded", () => {
+  if (typeof window.renderRegistryFields === "function") {
+    window.renderRegistryFields({
+      reg_location: { text: "서울특별시 강남구 테헤란로 123", confidence: 0.97 },
+      reg_area: { text: "59.82", confidence: 0.94 },
+      reg_owner_name: { text: "김철수", confidence: 0.82 },
+      reg_owner_ssn_front: { text: "800101", confidence: 0.65 },
+      reg_acquire_date: { text: "2019-05-14", confidence: 0.88 },
+      reg_mortgage_max_amount: { text: "120000000", confidence: 0.6 },
+      reg_mortgagee_name: { text: "국민은행", confidence: 0.91 },
+      reg_issue_date: { text: "2026-07-01", confidence: 0.99 },
+    });
+  }
+  if (typeof window.renderContractFields === "function") {
+    window.renderContractFields({
+      ct_deposit: { text: "300000000", confidence: 0.7 },
+      ct_rent: { text: "0", confidence: 0.95 },
+      ct_period: { start: "2026-08-01", end: "2028-07-31" },
+      ct_balance_date: { text: "2026-07-31", confidence: 0.85 },
+      ct_special_terms: { text: "임차인은 원상복구 의무를 지며...", confidence: 0.55 },
+      ct_disclosure_attached: { checked: true },
+    });
+  }
+  if (typeof window.renderCrossCheckFields === "function") {
+    window.renderCrossCheckFields({
+      cc_owner_landlord_name: { a: "김철수", b: "김철수" },
+      cc_address: { a: "서울특별시 강남구 테헤란로 123", b: "서울 강남구 테헤란로 123" },
+    });
+  }
+});
