@@ -5,70 +5,17 @@ from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 from agent.state import ContractState
 
-
-# ============================================
-# 임시 스텁 노드 함수들 (B/C 구현 전까지 사용)
-# ============================================
-# TODO: B가 agent/nodes.py에 실제 노드를 구현하면 아래를 교체
-# from agent.nodes import analyze_risk, check_fields, summarize_contract, compare_clause
-# from agent.qa_node import qa_node as guide
+# B가 agent/nodes.py에 실제 노드를 구현 완료해서 연결함 (analyze/check_fields/summarize/
+# compare_clause/guide 노드 전부 B 실제 구현으로 교체, cross_check은 그래프에 넣지 않음)
+from agent.nodes import (
+    analyze_risk,
+    check_required_fields as check_fields,
+    summarize_contract,
+    compare_clauses as compare_clause,
+    get_guide as guide,
+)
+# TODO: C가 agent/question_node.py에 실제 노드를 구현하면 아래를 교체
 # from agent.question_node import generate_questions as question
-
-
-def analyze_risk(state: ContractState) -> ContractState:
-    """
-    [B 담당 - 임시 스텁] 계약서 위험도를 분석합니다.
-
-    실제 구현 시:
-    - raw_text에서 전세가율, 근저당, 압류 등 추출
-    - risk_level (높음/중간/낮음) 판정
-    - risk_items 리스트 생성
-    """
-    # 임시: 기본 위험도 설정
-    state["risk_level"] = "중간"
-    state["risk_items"] = ["분석 준비중"]
-    state["stage"] = "계약서검토"
-    return state
-
-
-def check_fields(state: ContractState) -> ContractState:
-    """
-    [B 담당 - 임시 스텁] 필수 필드 누락 여부를 확인합니다.
-
-    실제 구현 시:
-    - 확정일자, 중개사무소, 계약일 등 필수 항목 검증
-    - missing_fields 리스트 생성
-    """
-    # 임시: 빈 리스트 반환
-    state["missing_fields"] = []
-    return state
-
-
-def summarize_contract(state: ContractState) -> ContractState:
-    """
-    [B 담당 - 임시 스텁] 계약서 내용을 요약합니다.
-
-    실제 구현 시:
-    - Claude API로 계약서 핵심 내용 요약
-    - contract_summary에 저장
-    """
-    # 임시: 기본 요약 생성
-    state["contract_summary"] = "계약서 분석이 완료되면 여기에 요약이 표시됩니다."
-    return state
-
-
-def compare_clause(state: ContractState) -> ContractState:
-    """
-    [B 담당 - 임시 스텁] 특약 조항을 표준계약서와 비교합니다.
-
-    실제 구현 시:
-    - RAG로 표준계약서 조회
-    - 특약의 위험도 평가
-    - clause_risks 리스트 생성
-    """
-    # 임시: 빈 리스트 반환
-    state["clause_risks"] = []
-    return state
 
 
 def generate_questions(state: ContractState) -> ContractState:
@@ -87,31 +34,6 @@ def generate_questions(state: ContractState) -> ContractState:
         ]
     else:
         state["questions"] = []
-    return state
-
-
-def qa_node(state: ContractState) -> ContractState:
-    """
-    [B 담당 - 임시 스텁] 사용자 질문에 답변하고 가이드를 제공합니다.
-
-    실제 구현 시:
-    - RAG로 관련 법령·사례 검색
-    - Claude API로 답변 생성
-    - stage별 D-day 안내 추가 (F-10)
-    - guide 필드에 저장
-    """
-    # 임시: 기본 가이드 메시지
-    stage = state.get("stage", "집찾는중")
-    risk_level = state.get("risk_level", "")
-
-    guide_msg = f"현재 단계: {stage}\n"
-
-    if risk_level:
-        guide_msg += f"위험도: {risk_level}\n"
-
-    guide_msg += "\n분석이 완료되면 상세한 가이드가 제공됩니다."
-
-    state["guide"] = guide_msg
     return state
 
 
@@ -145,7 +67,7 @@ def build_graph() -> StateGraph:
     workflow.add_node("summarize", summarize_contract)
     workflow.add_node("compare_clause", compare_clause)
     workflow.add_node("question", generate_questions)
-    workflow.add_node("guide", qa_node)
+    workflow.add_node("guide", guide)
 
     # 3. 엔트리 포인트 설정
     workflow.set_entry_point("analyze")

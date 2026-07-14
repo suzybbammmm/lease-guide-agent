@@ -110,3 +110,25 @@ def law_qa(question: str) -> dict:
         "sources": sources,
         "glossary_terms": glossary_terms,
     }
+
+
+def answer_question(question: str) -> dict:
+    """
+    main.py의 POST /sessions/messages가 호출하는 라우팅 함수.
+    수선책임/묵시적갱신 주제면 law_qa(F-7)로, 그 외 일반 질문이면 general_guide_qa(F-1)로 보낸다.
+
+    general_guide_qa와 law_qa는 반환 형태가 서로 달라서(F-1은 answer만, F-7은 answered
+    여부가 추가) main.py가 그대로 쓰기 어렵다. 그래서 이 함수가 항상
+    {"reply": str, "glossary_terms": [...]} 형태로 통일해서 반환한다.
+    """
+    if _is_law_qa_topic(question):
+        result = law_qa(question)
+        reply = result["answer"] if result["answered"] else result["message"]
+    else:
+        result = general_guide_qa(question)
+        reply = result["answer"]
+
+    return {
+        "reply": reply,
+        "glossary_terms": result["glossary_terms"],
+    }

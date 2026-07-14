@@ -11,11 +11,11 @@ from pydantic import BaseModel
 
 # 내부 모듈 임포트
 from agent.state import ContractState, reset_state, update_stage  # Day 3, A: update_stage 활성화
-# from agent.nodes import detect_stage_transition, cross_check
-# from agent.qa_node import qa_node
+from agent.nodes import detect_stage_transition, cross_check  # B 구현 완료로 활성화
+from agent.qa_node import answer_question  # B 구현 완료로 활성화 (F-1/F-7 자동 라우팅)
 from agent.graph import graph  # Day 2, A: 그래프 임포트 활성화
 from ocr.extractor import extract_text_from_pdf
-# from rag.retriever import search_relevant_docs
+from rag.retriever import search_glossary  # B 구현 완료로 활성화 (F-2)
 from schedule.deadlines import calculate_deadlines, format_deadline_message  # Day 3, A: 기한 계산 임포트
 
 # FastAPI 앱 초기화
@@ -24,8 +24,8 @@ app = FastAPI(title="Lease Guide Agent", version="1.0.0")
 # 전역 상태 관리 (MVP용 인메모리, 추후 세션DB로 전환)
 state: ContractState = reset_state()
 
-# 업로드된 파일 경로 추적 (취소 시 삭제용)
-uploaded_file_path: Optional[str] = None
+# 업로드된 파일 경로들 추적 (취소 시 삭제용). 등기부등본/계약서 2개까지 저장될 수 있음
+uploaded_file_paths: list = []
 
 # 업로드 폴더 생성
 UPLOAD_DIR = "uploads"
@@ -83,65 +83,39 @@ async def read_root():
     return FileResponse("static/index.html")
 
 
-# ============================================
-# 엔드포인트 2: POST /analyze - 계약서 분석
-# ============================================
-
-@app.post("/analyze", response_model=AnalyzeResponse)
-async def analyze_contract(
-    file: UploadFile = File(...),
-    market_price: float = Form(...),
-    senior_claim_amount: float = Form(0.0)
-):
+def _process_pdf_upload(upload_file: UploadFile) -> dict:
     """
-    업로드된 PDF 계약서를 OCR 처리하고 위험도 분석을 수행합니다.
-
-    처리 순서:
-    1. PDF 파일 검증
-    2. OCR 처리 (ocr/extractor 호출)
-    3. low_confidence_fields를 state에 저장
-    4. graph.invoke로 전체 분석 파이프라인 실행
-    5. 결과 반환 (low_confidence_fields 포함)
-
-    F-3, F-5 담당.
+    PDF 파일 하나를 저장하고 OCR 처리한다 (등기부등본/계약서 공통 처리 로직).
     """
-    global state, uploaded_file_path
-
-    # 1. 파일 확장자 검증 (PDF만 허용)
-    if not file.filename.lower().endswith('.pdf'):
+    if not upload_file.filename.lower().endswith('.pdf'):
         raise HTTPException(
             status_code=400,
             detail="PDF 파일만 업로드 가능합니다."
         )
 
-    # 2. 파일 저장 (임시 폴더)
-    file_path = os.path.join(UPLOAD_DIR, file.filename)
+    file_path = os.path.join(UPLOAD_DIR, upload_file.filename)
     try:
         with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-        uploaded_file_path = file_path  # 추적용
+            shutil.copyfileobj(upload_file.file, buffer)
     except Exception as e:
         raise HTTPException(
             status_code=500,
             detail=f"파일 저장 실패: {str(e)}"
         )
 
-    # 3. OCR 처리
     ocr_result = extract_text_from_pdf(file_path)
-
     if "error" in ocr_result:
         raise HTTPException(
             status_code=500,
             detail=ocr_result["error"]
         )
 
-    # 4. OCR 결과를 state에 저장
-    state["raw_text"] = ocr_result["full_text"]
-    state["market_price"] = market_price
-    state["senior_claim_amount"] = senior_claim_amount
+    return {"path": file_path, "ocr_result": ocr_result}
 
-    # 5. low_confidence_fields 추출 및 state에 저장
-    low_conf_fields = [
+
+def _collect_low_confidence_fields(ocr_result: dict) -> list:
+    """OCR 결과의 fields 중 신뢰도 낮은 항목만 API 응답 형식으로 변환한다."""
+    return [
         {
             "field": f["text"],
             "value": f["text"],
@@ -150,9 +124,77 @@ async def analyze_contract(
         for f in ocr_result["fields"]
         if f.get("low_confidence", False)
     ]
+
+
+# ============================================
+# 엔드포인트 2: POST /analyze - 계약서 분석
+# ============================================
+
+@app.post("/analyze", response_model=AnalyzeResponse)
+async def analyze_contract(
+    registry_file: Optional[UploadFile] = File(None),
+    contract_file: Optional[UploadFile] = File(None),
+    market_price: float = Form(...),
+    senior_claim_amount: float = Form(0.0)
+):
+    """
+    업로드된 등기부등본(registry_file)/계약서(contract_file) PDF를 OCR 처리하고
+    위험도 분석을 수행합니다. 두 파일 중 최소 1개는 필수입니다.
+    (한쪽만 업로드된 경우는 CLAUDE.md의 "한 문서만 업로드된 교차검증" 예외 케이스로,
+    registry_uploaded/contract_uploaded로 구분되어 F-6 cross_check에서 별도 처리됩니다.)
+
+    처리 순서:
+    1. PDF 파일 검증 (업로드된 파일별로)
+    2. OCR 처리 (ocr/extractor 호출)
+    3. registry_text/contract_text/raw_text, low_confidence_fields를 state에 저장
+    4. graph.invoke로 전체 분석 파이프라인 실행
+    5. 결과 반환 (low_confidence_fields 포함)
+
+    F-3, F-5 담당.
+    """
+    global state, uploaded_file_paths
+
+    if registry_file is None and contract_file is None:
+        raise HTTPException(
+            status_code=400,
+            detail="등기부등본 또는 계약서 중 최소 1개는 업로드해야 합니다."
+        )
+
+    uploaded_file_paths = []
+    combined_texts = []
+    low_conf_fields = []
+
+    # 1. 등기부등본 처리
+    if registry_file is not None:
+        registry_result = _process_pdf_upload(registry_file)
+        uploaded_file_paths.append(registry_result["path"])
+        state["registry_text"] = registry_result["ocr_result"]["full_text"]
+        state["registry_uploaded"] = True
+        combined_texts.append(registry_result["ocr_result"]["full_text"])
+        low_conf_fields += _collect_low_confidence_fields(registry_result["ocr_result"])
+    else:
+        state["registry_text"] = ""
+        state["registry_uploaded"] = False
+
+    # 2. 계약서 처리
+    if contract_file is not None:
+        contract_result = _process_pdf_upload(contract_file)
+        uploaded_file_paths.append(contract_result["path"])
+        state["contract_text"] = contract_result["ocr_result"]["full_text"]
+        state["contract_uploaded"] = True
+        combined_texts.append(contract_result["ocr_result"]["full_text"])
+        low_conf_fields += _collect_low_confidence_fields(contract_result["ocr_result"])
+    else:
+        state["contract_text"] = ""
+        state["contract_uploaded"] = False
+
+    # 3. raw_text는 전체 분석 호환용 결합 텍스트로만 사용 (state.py 주석 기준)
+    state["raw_text"] = "\n\n".join(combined_texts)
+    state["market_price"] = market_price
+    state["senior_claim_amount"] = senior_claim_amount
     state["low_confidence_fields"] = low_conf_fields
 
-    # 6. 그래프 실행 (전체 분석 파이프라인)
+    # 4. 그래프 실행 (전체 분석 파이프라인)
     try:
         # Day 2, A: 그래프 호출 활성화 (recursion_limit=10, thread_id 포함)
         result = graph.invoke(
@@ -163,7 +205,11 @@ async def analyze_contract(
             }
         )
 
-        # 7. 결과 반환 (low_confidence_fields 필수 포함)
+        # B의 analyze_risk()는 규칙기반 계산에 집중하도록 stage를 건드리지 않으므로,
+        # 분석이 끝난 시점에 main.py가 명시적으로 다음 단계로 전환한다.
+        state = update_stage(result, "계약서검토")
+
+        # 5. 결과 반환 (low_confidence_fields 필수 포함)
         return AnalyzeResponse(
             risk_level=result.get("risk_level", ""),
             risk_items=result.get("risk_items", []),
@@ -190,34 +236,30 @@ async def handle_message(request: MessageRequest):
     사용자 메시지를 처리합니다.
 
     처리 순서:
-    1. detect_stage_transition으로 단계 전환 감지 (B 담당)
-    2. qa_node로 답변 생성 (B 담당)
-    3. 용어 자동 추출 (F-2, B 담당)
+    1. detect_stage_transition으로 단계 전환 감지 (B 담당). 전환 대상이면 답변 생성 없이
+       바로 전환 확인 메시지를 반환한다 (nodes.py 명세: 전환이 아니면 None → 일반 질문으로 처리).
+    2. 전환 대상이 아니면 answer_question으로 F-1/F-7 자동 라우팅 후 답변 생성 (B 담당)
+    3. glossary_terms는 answer_question 결과에 포함되어 있음 (F-2, B 담당)
 
     F-1, F-2, F-7 담당.
     """
     global state
 
-    # TODO: B가 구현할 때까지 임시 응답
-    # from agent.nodes import detect_stage_transition
-    # from agent.qa_node import qa_node
-    #
-    # # 1. 단계 전환 감지
-    # new_stage = detect_stage_transition(request.message, state["stage"])
-    # if new_stage:
-    #     state = update_stage(state, new_stage)
-    #
-    # # 2. 답변 생성
-    # state = qa_node(state)
-    # reply = state["guide"]
-    #
-    # # 3. 용어 추출 (간단 구현)
-    # glossary_terms = []  # B가 RAG로 구현 예정
+    # 1. 단계 전환 감지
+    new_stage = detect_stage_transition(request.message, state["stage"])
+    if new_stage:
+        state = update_stage(state, new_stage)
+        return MessageResponse(
+            reply=f"'{new_stage}' 단계로 업데이트했어요.",
+            glossary_terms=[]
+        )
 
-    # 임시 응답
+    # 2. 답변 생성 (F-1 일반 가이드 / F-7 법조항 Q&A 자동 라우팅)
+    result = answer_question(request.message)
+
     return MessageResponse(
-        reply="채팅 기능은 B가 nodes.py와 qa_node.py를 완성하면 활성화됩니다.",
-        glossary_terms=[]
+        reply=result["reply"],
+        glossary_terms=result["glossary_terms"]
     )
 
 
@@ -238,16 +280,7 @@ async def get_term_definition(term: str):
 
     F-2 담당.
     """
-    # TODO: B가 RAG 구현할 때까지 임시 응답
-    # from rag.retriever import search_glossary
-    # result = search_glossary(term)
-
-    # 임시 응답
-    return {
-        "term": term,
-        "definition": f"'{term}'에 대한 설명은 B가 RAG를 구현하면 표시됩니다.",
-        "references": []
-    }
+    return search_glossary(term)
 
 
 # ============================================
@@ -271,21 +304,17 @@ async def perform_cross_check():
     """
     global state
 
-    # TODO: B가 cross_check 노드 구현할 때까지 임시 응답
-    # from agent.nodes import cross_check
-    # state = cross_check(state)
-    # result = state["cross_check_result"]
-
-    # 임시 응답
     if not state.get("registry_text") or not state.get("contract_text"):
         return CrossCheckResponse(
             result="등기부등본과 계약서를 모두 업로드해주세요.",
             status="incomplete"
         )
 
+    state = cross_check(state)
+
     return CrossCheckResponse(
-        result="교차검증 기능은 B가 nodes.py를 완성하면 활성화됩니다.",
-        status="pending"
+        result=state["cross_check_result"],
+        status="done"
     )
 
 
@@ -305,15 +334,16 @@ async def cancel_session(id: str):
 
     F-9 담당.
     """
-    global state, uploaded_file_path
+    global state, uploaded_file_paths
 
-    # 1. 업로드된 파일 삭제 (개인정보 보호)
-    if uploaded_file_path and os.path.exists(uploaded_file_path):
-        try:
-            os.remove(uploaded_file_path)
-            print(f"✅ 파일 삭제 완료: {uploaded_file_path}")
-        except Exception as e:
-            print(f"⚠️ 파일 삭제 실패: {e}")
+    # 1. 업로드된 파일 삭제 (개인정보 보호, 등기부등본/계약서 둘 다 대상)
+    for path in uploaded_file_paths:
+        if os.path.exists(path):
+            try:
+                os.remove(path)
+                print(f"✅ 파일 삭제 완료: {path}")
+            except Exception as e:
+                print(f"⚠️ 파일 삭제 실패: {e}")
 
     # uploads 폴더 내 모든 파일 삭제 (추가 안전장치)
     for filename in os.listdir(UPLOAD_DIR):
@@ -327,7 +357,7 @@ async def cancel_session(id: str):
 
     # 2. 상태 초기화
     state = reset_state()
-    uploaded_file_path = None
+    uploaded_file_paths = []
 
     return {
         "message": "계약이 취소되었습니다. 모든 데이터가 삭제되었습니다.",

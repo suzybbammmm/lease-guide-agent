@@ -18,6 +18,7 @@ VALID_CATEGORIES = ("law", "glossary", "standard")
 
 _vectorstore = None  # 지연 로딩 캐시 (매 호출마다 재구축하지 않기 위함)
 _glossary_terms_cache: Optional[List[str]] = None  # find_glossary_terms용 용어 목록 캐시
+_glossary_entries_cache: Optional[dict] = None  # search_glossary용 {용어: {definition, source}} 캐시
 
 
 def _get_vectorstore():
@@ -147,3 +148,86 @@ def find_glossary_terms(text: str) -> List[dict]:
     # 문서에 등장하는 순서대로 정렬해서 반환
     matches.sort(key=lambda m: m["start"])
     return matches
+
+
+def _load_glossary_entries() -> dict:
+    """
+    data/docs/glossary 원본 md에서 "## 용어명 \n 정의 \n 출처: [...]" 블록을 파싱해
+    {용어: {"definition": str, "source": str}} 형태의 사전을 만든다.
+    """
+    entries = {}
+
+    for folder_name, mapped_category in CATEGORY_MAPPING.items():
+        if mapped_category != "glossary":
+            continue
+
+        folder_path = os.path.join(DOCS_DIR, folder_name)
+        if not os.path.isdir(folder_path):
+            continue
+
+        for filename in os.listdir(folder_path):
+            if not filename.endswith(".md"):
+                continue
+
+            file_path = os.path.join(folder_path, filename)
+            with open(file_path, "r", encoding="utf-8") as f:
+                content = f.read()
+
+            # "## 용어명" 기준으로 섹션을 나눈다 (맨 앞 조각은 파일 제목이라 버림)
+            sections = re.split(r"^##\s+", content, flags=re.MULTILINE)[1:]
+
+            for section in sections:
+                first_line, _, body = section.partition("\n")
+                term = first_line.strip()
+                if not term:
+                    continue
+
+                source_match = re.search(r"출처:\s*\[(.+?)\]", body)
+                source = source_match.group(1) if source_match else ""
+
+                # 정의 본문에서 출처 줄과 구분선(---)을 제거하고 정리
+                definition = re.sub(r"출처:\s*\[.+?\]", "", body)
+                definition = re.sub(r"^\s*---\s*$", "", definition, flags=re.MULTILINE).strip()
+
+                entries[term] = {"definition": definition, "source": source}
+
+    return entries
+
+
+def _get_glossary_entries() -> dict:
+    """용어-정의 사전을 최초 1회만 로드하고 캐시를 재사용한다."""
+    global _glossary_entries_cache
+    if _glossary_entries_cache is None:
+        _glossary_entries_cache = _load_glossary_entries()
+    return _glossary_entries_cache
+
+
+def search_glossary(term: str) -> dict:
+    """
+    단일 용어의 정의와 출처를 반환한다 (F-2, main.py의 GET /terms/{term}용).
+
+    용어사전 원본에 정확히 등재된 용어면 그 정의를 그대로 반환하고,
+    등재되지 않은 표현(오타·유사 표현 등)이면 벡터 유사도로 가장 가까운
+    glossary 청크를 찾아 대체 응답을 준다.
+    """
+    entries = _get_glossary_entries()
+
+    if term in entries:
+        entry = entries[term]
+        references = [entry["source"]] if entry["source"] else []
+        return {"term": term, "definition": entry["definition"], "references": references}
+
+    vectorstore = _get_vectorstore()
+    results = vectorstore.similarity_search(term, k=1, filter=_build_filter("glossary"))
+
+    if not results:
+        return {"term": term, "definition": "등록된 용어를 찾지 못했어요.", "references": []}
+
+    # 청크가 여러 "## 용어" 섹션에 걸쳐 있을 수 있으므로 첫 구분선(---) 앞부분만 사용
+    fallback_definition = results[0].page_content.split("---")[0].strip()
+
+    return {
+        "term": term,
+        "definition": fallback_definition,
+        "references": [],
+    }
