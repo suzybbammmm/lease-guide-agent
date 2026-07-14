@@ -6,6 +6,7 @@ requests
 pdf2image          # PDF → 이미지 변환용
 Pillow
 langchain           # RAG 파이프라인
+langchain-anthropic # ChatAnthropic (agent/nodes.py LLM 호출용)
 langchain-community # DirectoryLoader, FAISS 등
 langchain-text-splitters # RecursiveCharacterTextSplitter
 langchain-huggingface # HuggingFaceEmbeddings

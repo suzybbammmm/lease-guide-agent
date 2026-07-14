@@ -1,1 +1,406 @@
-# 분석 노드들 (위험분석, RAG 호출)
+# [NODES] B담당. C의 question_node.py는 이 파일과 독립. state.py 건드리지 않음.
+#
+# 참고: calculate_risk_ratio()의 매개변수명은 최초 사양서에는 한국어(채권최고액, 시세)로
+# 적혀 있었으나, CLAUDE.md "변수·함수명 통일 기준"에 따라 max_claim_amount / market_price /
+# senior_claim_amount 영문명으로 통일했습니다. (A/B/C 간 연동 깨짐 방지)
+
+import json
+import re
+from typing import Optional
+
+from langchain_anthropic import ChatAnthropic
+
+from agent.state import ContractState, VALID_STAGES
+from rag.retriever import search_relevant_docs
+
+
+# LLM 클라이언트 (LangGraph 노드 전용, 규칙기반 함수에서는 사용하지 않음 - ADR-0001)
+llm = ChatAnthropic(model="claude-sonnet-4-6", temperature=0)
+
+
+def _extract_json(text: str):
+    """
+    LLM 응답 텍스트에서 JSON 부분만 추출합니다.
+    LLM이 ```json ... ``` 코드블록이나 설명 문구를 함께 반환하는 경우를 대비.
+    """
+    fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
+    candidate = fenced.group(1) if fenced else text
+
+    match = re.search(r"[\[{][\s\S]*[\]}]", candidate)
+    if not match:
+        return None
+
+    try:
+        return json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return None
+
+
+def _invoke_llm(prompt: str) -> str:
+    """LLM 호출 공통 래퍼. 텍스트 응답을 반환."""
+    response = llm.invoke(prompt)
+    return response.content if hasattr(response, "content") else str(response)
+
+
+# ---------------------------------------------------------------------------
+# 1. calculate_risk_ratio - 순수 계산 함수 (LLM 미사용, 규칙기반)
+# ---------------------------------------------------------------------------
+def calculate_risk_ratio(
+    max_claim_amount: float,
+    market_price: float,
+    senior_claim_amount: float = 0.0,
+) -> Optional[float]:
+    """
+    근저당 위험 비율을 계산합니다.
+    비율 = (채권최고액 + 선순위 금액) / 시세 * 100
+
+    market_price가 없거나 0 이하이면 비율 계산을 생략하고 None을 반환한다.
+    (CLAUDE.md MVP 범위 규칙: 이 경우 근저당·압류 존재 여부만 안내)
+    """
+    if market_price is None or market_price <= 0:
+        return None
+
+    return (max_claim_amount + senior_claim_amount) / market_price * 100
+
+
+# ---------------------------------------------------------------------------
+# 2. analyze_risk - 위험도 분석 (LLM + 규칙기반 비율 계산 결합)
+# ---------------------------------------------------------------------------
+def analyze_risk(state: ContractState) -> ContractState:
+    """
+    등기부등본/계약서 텍스트에서 근저당, 선순위보증금, 독소조항, 압류를 확인하고
+    위험도(높음/중간/낮음)와 위험 항목 리스트를 산출한다.
+    """
+    raw_text = state.get("raw_text", "")
+
+    prompt = f"""아래 등기부등본/계약서 텍스트에서 [근저당, 선순위보증금, 독소조항, 압류]를
+확인하고 위험도(높음/중간/낮음)와 위험 항목 리스트를 JSON으로 반환해줘.
+
+주의사항:
+- 이것은 법률 자문이 아니며, 사용자가 스스로 확인해야 할 체크포인트 안내임을 명시할 것
+- "위험도: 상"처럼 단정적으로 판정하는 문구는 쓰지 말고, 설명하는 톤을 유지할 것
+- 근저당이 있다면 채권최고액(원 단위 숫자)을 max_claim_amount 필드로 함께 추출할 것
+
+반환 형식 (JSON만, 다른 텍스트 없이):
+{{
+  "risk_level": "높음" | "중간" | "낮음",
+  "risk_items": ["설명 문구1", "설명 문구2"],
+  "max_claim_amount": 숫자 또는 null,
+  "notice": "법률 자문이 아닌 체크포인트 안내라는 문구"
+}}
+
+텍스트:
+{raw_text}
+"""
+
+    response_text = _invoke_llm(prompt)
+    parsed = _extract_json(response_text) or {}
+
+    risk_level = parsed.get("risk_level", "확인 어려움")
+    risk_items = parsed.get("risk_items", [])
+    max_claim_amount = parsed.get("max_claim_amount")
+
+    # 근저당 금액이 추출됐고 사용자 시세가 있으면 규칙기반으로 비율을 별도 계산해 추가
+    market_price = state.get("market_price", 0.0)
+    senior_claim_amount = state.get("senior_claim_amount", 0.0)
+
+    if max_claim_amount:
+        ratio = calculate_risk_ratio(
+            max_claim_amount=float(max_claim_amount),
+            market_price=market_price,
+            senior_claim_amount=senior_claim_amount,
+        )
+        if ratio is not None:
+            risk_items = risk_items + [f"근저당·선순위 비율(참고용): 시세 대비 약 {ratio:.1f}% 입니다."]
+        else:
+            risk_items = risk_items + ["시세 정보가 없어 비율 계산은 생략하고, 근저당 설정 여부만 안내드려요."]
+
+    state["risk_level"] = risk_level
+    state["risk_items"] = risk_items
+    return state
+
+
+# ---------------------------------------------------------------------------
+# 3. check_required_fields - 필수 기재사항 누락 체크 (정규식 + LLM)
+# ---------------------------------------------------------------------------
+def check_required_fields(state: ContractState) -> ContractState:
+    """
+    계약서 필수 기재사항(동/호수, 계약기간, 보증금 등) 존재 여부를 확인한다.
+    1차로 정규식으로 빠르게 훑고, 2차로 LLM에게 누락 여부를 다시 확인시켜 보완한다.
+    """
+    raw_text = state.get("raw_text", "")
+
+    # 1차: 정규식 기반 존재 여부 체크
+    regex_checks = {
+        "동/호수": r"\d+\s*동\s*\d+\s*호",
+        "계약기간": r"\d{4}[.\-년]\s*\d{1,2}[.\-월]\s*\d{1,2}",
+        "보증금": r"보증금",
+        "임대인 인적사항": r"임대인",
+        "임차인 인적사항": r"임차인",
+    }
+    regex_missing = [
+        field for field, pattern in regex_checks.items()
+        if not re.search(pattern, raw_text)
+    ]
+
+    # 2차: LLM에게 정규식으로 놓친 항목까지 재확인
+    prompt = f"""아래 임대차 계약서 텍스트에서 다음 필수 기재사항이 실제로 존재하는지 확인해줘:
+[동/호수(정확한 소재지), 계약기간, 보증금 금액, 월세 금액(월세 계약인 경우), 임대인 인적사항, 임차인 인적사항, 중개사무소 정보]
+
+이미 정규식으로 다음 항목은 없는 것으로 판단됨: {regex_missing}
+이 판단이 맞는지, 그리고 정규식으로 놓친 누락 항목이 더 있는지 함께 확인해줘.
+
+반환 형식 (JSON만):
+{{
+  "missing_fields": ["누락된 항목 이름", ...]
+}}
+
+텍스트:
+{raw_text}
+"""
+    response_text = _invoke_llm(prompt)
+    parsed = _extract_json(response_text) or {}
+    llm_missing = parsed.get("missing_fields", regex_missing)
+
+    # 정규식 결과와 LLM 결과를 합집합으로 병합 (중복 제거, 순서 유지)
+    missing_fields = list(dict.fromkeys(regex_missing + llm_missing))
+
+    if missing_fields:
+        state["missing_fields"] = missing_fields
+        # 확정일자 효력 관련 안내 문구 (필수 기재사항 누락 시 항상 포함)
+        if "확정일자 효력에 문제될 수 있어요" not in missing_fields:
+            missing_fields.append("확정일자 효력에 문제될 수 있어요. 관련 항목을 다시 확인해보세요.")
+        state["missing_fields"] = missing_fields
+    else:
+        state["missing_fields"] = []
+
+    return state
+
+
+# ---------------------------------------------------------------------------
+# 4. summarize_contract - 쉬운 요약 (F-4)
+# ---------------------------------------------------------------------------
+def summarize_contract(state: ContractState) -> ContractState:
+    """
+    보증금, 월세, 계약기간, 전세/월세 유형을 추출해 한 문장으로 쉽게 요약한다.
+    추출 실패 항목은 "확인 어려움"으로 표기 후 문장에서 생략한다.
+    """
+    raw_text = state.get("raw_text", "")
+
+    prompt = f"""아래 계약서 텍스트에서 다음 정보를 추출해줘: 보증금, 월세, 계약기간, 전세/월세 유형.
+추출이 안 되는 항목은 값에 "확인 어려움"이라고 적어줘.
+
+반환 형식 (JSON만):
+{{
+  "deposit": "보증금 (예: 2억원)" 또는 "확인 어려움",
+  "monthly_rent": "월세 (예: 50만원)" 또는 "확인 어려움" (전세면 "해당없음"),
+  "period": "계약기간 (예: 2년)" 또는 "확인 어려움",
+  "type": "전세" 또는 "월세" 또는 "확인 어려움"
+}}
+
+텍스트:
+{raw_text}
+"""
+    response_text = _invoke_llm(prompt)
+    parsed = _extract_json(response_text) or {}
+
+    deposit = parsed.get("deposit", "확인 어려움")
+    monthly_rent = parsed.get("monthly_rent", "확인 어려움")
+    period = parsed.get("period", "확인 어려움")
+    contract_type = parsed.get("type", "확인 어려움")
+
+    # 확인 어려운 항목은 요약 문장에서 생략
+    parts = []
+    if deposit != "확인 어려움":
+        parts.append(f"보증금 {deposit}")
+    if contract_type == "월세" and monthly_rent not in ("확인 어려움", "해당없음"):
+        parts.append(f"월세 {monthly_rent}")
+    if period != "확인 어려움":
+        parts.append(f"계약기간 {period}")
+
+    type_phrase = f"{contract_type} 계약" if contract_type != "확인 어려움" else "계약"
+
+    if parts:
+        summary = f"이 계약서는 {', '.join(parts)}의 {type_phrase}이에요."
+    else:
+        summary = "계약서에서 핵심 정보를 확인하기 어려워요. 원문을 직접 확인해주세요."
+
+    state["contract_summary"] = summary
+    return state
+
+
+# ---------------------------------------------------------------------------
+# 5. compare_clauses - 특약사항 비교 (표준계약서 RAG + LLM)
+# ---------------------------------------------------------------------------
+def compare_clauses(state: ContractState) -> ContractState:
+    """
+    계약서 특약란을 표준계약서 조항과 비교해 위험 조항을 찾아낸다.
+    특약란이 비어있으면 LLM 호출 없이 안내 문구만 반환한다.
+    """
+    raw_text = state.get("raw_text", "")
+
+    # 특약란 추출 (간단한 구간 탐색, 못 찾으면 전체 텍스트에서 LLM이 판단)
+    special_clause_match = re.search(r"특약(?:사항)?[:：]?\s*([\s\S]{0,1000})", raw_text)
+    special_clause_text = special_clause_match.group(1).strip() if special_clause_match else ""
+
+    if not special_clause_text:
+        state["clause_risks"] = [{
+            "clause": "",
+            "risk": "없음",
+            "reason": "특약 없음, 표준 조건대로 적용돼요.",
+            "revision_request": "",
+            "penalty": False,
+        }]
+        return state
+
+    standard_docs = search_relevant_docs(special_clause_text, category="standard")
+
+    prompt = f"""아래는 실제 계약서의 특약사항과, 참고용 표준계약서 조항이야.
+특약사항 중 표준계약서보다 세입자에게 불리하거나 위험한 조항이 있는지 비교해줘.
+
+각 위험 조항마다 다음을 포함한 JSON 리스트로 반환해줘 (JSON만):
+[
+  {{
+    "clause": "위험하다고 판단된 특약 원문",
+    "risk": "위험 수준 설명",
+    "reason": "왜 위험한지 이유",
+    "revision_request": "임대인에게 요청할 수 있는 수정 요청 문구",
+    "penalty": true/false (위약금·손해배상 조항 포함 여부)
+  }}
+]
+위험 조항이 없으면 빈 리스트 []를 반환해줘.
+
+[실제 계약서 특약사항]
+{special_clause_text}
+
+[참고 표준계약서 조항]
+{standard_docs}
+"""
+    response_text = _invoke_llm(prompt)
+    parsed = _extract_json(response_text)
+
+    state["clause_risks"] = parsed if isinstance(parsed, list) else []
+    return state
+
+
+# ---------------------------------------------------------------------------
+# 6. cross_check - 등기부등본 vs 계약서 이름 대조 (규칙기반, LLM 미사용)
+# ---------------------------------------------------------------------------
+def _normalize_name(name: str) -> str:
+    """이름 비교를 위한 정규화 (공백 제거)"""
+    return re.sub(r"\s+", "", name or "")
+
+
+def cross_check(state: ContractState) -> ContractState:
+    """
+    owner_name(등기부 소유자)과 landlord_name(계약서 임대인)을 텍스트 유사도로 비교한다.
+    LLM을 사용하지 않는 규칙기반 함수. (CLAUDE.md MVP 범위: tenant_name은 비교 대상 아님)
+    """
+    owner_name = _normalize_name(state.get("owner_name", ""))
+    landlord_name = _normalize_name(state.get("landlord_name", ""))
+
+    if not owner_name or not landlord_name:
+        state["cross_check_result"] = "등기부등본과 계약서 중 한 쪽의 이름 정보가 없어 대조할 수 없어요. 두 문서를 모두 업로드해주세요."
+        return state
+
+    if owner_name == landlord_name:
+        state["cross_check_result"] = "이름이 일치해요."
+    else:
+        # "사기"라는 단어는 절대 사용하지 않고, 위임장 확인 문구를 반드시 포함
+        state["cross_check_result"] = (
+            "등기부등본상 소유자와 계약서상 임대인의 이름이 달라요. "
+            "대리 계약일 수 있으니 위임장을 확인하세요."
+        )
+
+    return state
+
+
+# ---------------------------------------------------------------------------
+# 7. get_guide - 단계별 안내 생성 (RAG + F-10 기한 정보 결합)
+# ---------------------------------------------------------------------------
+def get_guide(state: ContractState) -> ContractState:
+    """
+    현재 단계(stage)와 위험도(risk_level)에 맞는 안내 문서를 검색하고,
+    (있다면) A의 schedule/deadlines.py 결과인 state['deadlines']를 함께 참고해
+    단계별 안내 메시지를 생성한다. 이 함수는 상태를 변경하지 않는다 (guide 필드만 채움).
+    """
+    stage = state.get("stage", "")
+    risk_level = state.get("risk_level", "")
+    deadlines = state.get("deadlines", {})
+
+    query = f"{stage} {risk_level}"
+    docs = search_relevant_docs(query, category=None)
+
+    deadline_note = ""
+    if deadlines:
+        deadline_note = f"\n\n[참고 기한 정보 - 공식 확인 필요]\n{deadlines}"
+
+    prompt = f"""사용자는 지금 '{stage}' 단계에 있고, 계약 위험도는 '{risk_level}'로 분석됐어.
+아래 검색된 참고 문서를 바탕으로, 사용자가 지금 이 단계에서 무엇을 확인하고 준비해야 하는지
+쉬운 말로 단계별 안내를 작성해줘.
+
+기한 정보가 있다면 "보증보험 가입 조건을 확인해보세요"처럼 실행 가능한 안내로 녹여서 포함하고,
+일정 관련 안내에는 반드시 "공식 확인 필요" 문구를 포함해줘.
+법률 자문이 아닌 체크포인트 안내 톤을 유지해줘.
+
+[참고 문서]
+{docs}
+{deadline_note}
+"""
+    guide_text = _invoke_llm(prompt)
+
+    state["guide"] = guide_text
+    return state
+
+
+# ---------------------------------------------------------------------------
+# [STAGE] B담당. main.py의 /sessions/messages가 qa_node 호출 전에 먼저 이 함수를
+# 호출해서 확인함. 새 stage가 나오면 A의 state.update_stage() 호출함
+# ---------------------------------------------------------------------------
+
+# 단계 전환 키워드 (1차 규칙기반 매칭, 정확도를 위해 LLM보다 먼저 체크)
+_STAGE_KEYWORDS = {
+    "계약서검토": ["계약서 썼", "계약서 작성", "계약서 검토"],
+    "계약금송금완료": ["계약금 보냈", "계약금 냈", "가계약금", "계약금 송금"],
+    "잔금지급입주완료": ["잔금 냈", "잔금 지급", "입주했", "이사했"],
+    "전입신고완료": ["전입신고 했", "전입신고 완료"],
+    "확정일자완료": ["확정일자 받았", "확정일자 완료"],
+    "보증보험가입완료": ["보증보험 가입"],
+    "계약종료예정": ["계약 끝", "계약 종료", "이사 나가"],
+}
+
+
+def detect_stage_transition(message: str, current_stage: str) -> Optional[str]:
+    """
+    사용자 채팅 메시지를 분석해 계약 진행 단계가 전환되어야 하는지 판단한다.
+    전환 대상이 아니면 None을 반환하며, 이 경우 main.py는 일반 질문으로 보고 qa_node로 넘긴다.
+    """
+    # 1차: 키워드 규칙기반 매칭 (빠르고 확실한 경우)
+    for stage, keywords in _STAGE_KEYWORDS.items():
+        if stage == current_stage:
+            continue
+        if any(keyword in message for keyword in keywords):
+            return stage
+
+    # 2차: 키워드로 못 잡은 애매한 표현은 LLM으로 분류
+    prompt = f"""사용자의 채팅 메시지를 보고, 임대차 계약 진행 단계가 전환되어야 하는지 판단해줘.
+
+가능한 단계 목록: {VALID_STAGES}
+현재 단계: {current_stage}
+
+메시지가 단계 전환을 나타내지 않으면(예: 단순 질문) "해당없음"을 반환해줘.
+단계 전환을 나타내면 위 목록 중 정확히 일치하는 단계 이름 하나만 반환해줘.
+
+반환 형식 (JSON만):
+{{"next_stage": "단계 이름" 또는 "해당없음"}}
+
+메시지: {message}
+"""
+    response_text = _invoke_llm(prompt)
+    parsed = _extract_json(response_text) or {}
+    next_stage = parsed.get("next_stage")
+
+    if next_stage in VALID_STAGES and next_stage != current_stage:
+        return next_stage
+
+    return None
