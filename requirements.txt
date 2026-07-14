@@ -9,5 +9,6 @@ langchain           # RAG 파이프라인
 langchain-community # DirectoryLoader, FAISS 등
 langchain-text-splitters # RecursiveCharacterTextSplitter
 langchain-huggingface # HuggingFaceEmbeddings
+langgraph           # LangGraph 상태머신 (Day 2, A 추가)
 faiss-cpu           # 벡터DB
 sentence-transformers # ko-sroberta 임베딩 모델 백엔드

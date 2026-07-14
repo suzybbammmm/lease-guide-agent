@@ -10,13 +10,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 # 내부 모듈 임포트
-from agent.state import ContractState, reset_state  # , update_stage
+from agent.state import ContractState, reset_state, update_stage  # Day 3, A: update_stage 활성화
 # from agent.nodes import detect_stage_transition, cross_check
 # from agent.qa_node import qa_node
-# from agent.graph import graph
+from agent.graph import graph  # Day 2, A: 그래프 임포트 활성화
 from ocr.extractor import extract_text_from_pdf
 # from rag.retriever import search_relevant_docs
-# from schedule.deadlines import get_deadlines
+from schedule.deadlines import calculate_deadlines, format_deadline_message  # Day 3, A: 기한 계산 임포트
 
 # FastAPI 앱 초기화
 app = FastAPI(title="Lease Guide Agent", version="1.0.0")
@@ -36,17 +36,16 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 # Pydantic 모델 정의
 # ============================================
 
-# TODO: 추후 구현할 모델들
-# class MessageRequest(BaseModel):
-#     """채팅 메시지 요청 (F-1, F-7)"""
-#     message: str
-#     session_id: Optional[str] = "default"
-#
-#
-# class MessageResponse(BaseModel):
-#     """채팅 메시지 응답"""
-#     reply: str
-#     glossary_terms: Optional[list] = []  # F-2용 용어 목록
+class MessageRequest(BaseModel):
+    """채팅 메시지 요청 (F-1, F-7)"""
+    message: str
+    session_id: Optional[str] = "default"
+
+
+class MessageResponse(BaseModel):
+    """채팅 메시지 응답"""
+    reply: str
+    glossary_terms: Optional[list] = []  # F-2용 용어 목록
 
 
 class AnalyzeResponse(BaseModel):
@@ -60,16 +59,15 @@ class AnalyzeResponse(BaseModel):
     tenant_name: str
 
 
-# TODO: 추후 구현할 모델들
-# class CrossCheckResponse(BaseModel):
-#     """교차검증 결과 (F-6)"""
-#     result: str
-#     status: str
-#
-#
-# class NotificationResponse(BaseModel):
-#     """기한 알림 목록 (F-10)"""
-#     deadlines: dict
+class CrossCheckResponse(BaseModel):
+    """교차검증 결과 (F-6)"""
+    result: str
+    status: str
+
+
+class NotificationResponse(BaseModel):
+    """기한 알림 목록 (F-10)"""
+    deadlines: dict
 
 
 # ============================================
@@ -154,71 +152,232 @@ async def analyze_contract(
     ]
     state["low_confidence_fields"] = low_conf_fields
 
-    # 6. 그래프 실행 (전체 분석 파이프라인) - TODO: 추후 구현
-    # try:
-    #     result = graph.invoke(state)
-    #
-    #     # 7. 결과 반환 (low_confidence_fields 필수 포함)
-    #     return AnalyzeResponse(
-    #         risk_level=result.get("risk_level", ""),
-    #         risk_items=result.get("risk_items", []),
-    #         contract_summary=result.get("contract_summary", ""),
-    #         low_confidence_fields=low_conf_fields,
-    #         missing_fields=result.get("missing_fields", []),
-    #         owner_name=result.get("owner_name", ""),
-    #         tenant_name=result.get("tenant_name", "")
-    #     )
-    # except Exception as e:
-    #     raise HTTPException(
-    #         status_code=500,
-    #         detail=f"분석 중 오류 발생: {str(e)}"
-    #     )
+    # 6. 그래프 실행 (전체 분석 파이프라인)
+    try:
+        # Day 2, A: 그래프 호출 활성화 (recursion_limit=10, thread_id 포함)
+        result = graph.invoke(
+            state,
+            config={
+                "recursion_limit": 10,  # ADR-0003: 무한루프 방지
+                "configurable": {"thread_id": "default"}  # MVP용 기본 thread_id
+            }
+        )
 
-    # MVP 임시 응답 (그래프 구현 전)
-    return AnalyzeResponse(
-        risk_level="분석중",
-        risk_items=["OCR 처리 완료"],
-        contract_summary=f"OCR 텍스트 추출 완료: {len(ocr_result['full_text'])}자",
-        low_confidence_fields=low_conf_fields,
-        missing_fields=[],
-        owner_name="",
-        tenant_name=""
+        # 7. 결과 반환 (low_confidence_fields 필수 포함)
+        return AnalyzeResponse(
+            risk_level=result.get("risk_level", ""),
+            risk_items=result.get("risk_items", []),
+            contract_summary=result.get("contract_summary", ""),
+            low_confidence_fields=low_conf_fields,
+            missing_fields=result.get("missing_fields", []),
+            owner_name=result.get("owner_name", ""),
+            tenant_name=result.get("tenant_name", "")
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"분석 중 오류 발생: {str(e)}"
+        )
+
+
+# ============================================
+# 엔드포인트 3: POST /sessions/messages - 채팅 (F-1, F-7)
+# ============================================
+
+@app.post("/sessions/messages", response_model=MessageResponse)
+async def handle_message(request: MessageRequest):
+    """
+    사용자 메시지를 처리합니다.
+
+    처리 순서:
+    1. detect_stage_transition으로 단계 전환 감지 (B 담당)
+    2. qa_node로 답변 생성 (B 담당)
+    3. 용어 자동 추출 (F-2, B 담당)
+
+    F-1, F-2, F-7 담당.
+    """
+    global state
+
+    # TODO: B가 구현할 때까지 임시 응답
+    # from agent.nodes import detect_stage_transition
+    # from agent.qa_node import qa_node
+    #
+    # # 1. 단계 전환 감지
+    # new_stage = detect_stage_transition(request.message, state["stage"])
+    # if new_stage:
+    #     state = update_stage(state, new_stage)
+    #
+    # # 2. 답변 생성
+    # state = qa_node(state)
+    # reply = state["guide"]
+    #
+    # # 3. 용어 추출 (간단 구현)
+    # glossary_terms = []  # B가 RAG로 구현 예정
+
+    # 임시 응답
+    return MessageResponse(
+        reply="채팅 기능은 B가 nodes.py와 qa_node.py를 완성하면 활성화됩니다.",
+        glossary_terms=[]
     )
 
 
 # ============================================
-# 엔드포인트 3~7: TODO - 추후 구현
+# 엔드포인트 4: GET /terms/{term} - 용어 설명 (F-2)
 # ============================================
 
-# # 엔드포인트 3: POST /sessions/messages - 채팅
-# @app.post("/sessions/messages", response_model=MessageResponse)
-# async def handle_message(request: MessageRequest):
-#     """사용자 메시지를 처리합니다. F-1, F-2, F-7 담당."""
-#     pass
+@app.get("/terms/{term}")
+async def get_term_definition(term: str):
+    """
+    용어 설명을 RAG 검색으로 조회합니다.
 
-# # 엔드포인트 4: GET /terms/{term} - 용어 설명
-# @app.get("/terms/{term}")
-# async def get_term_definition(term: str):
-#     """용어 설명을 RAG 검색으로 조회합니다. F-2 담당."""
-#     pass
+    Args:
+        term: 검색할 용어
 
-# # 엔드포인트 5: POST /cross-check - 교차검증
-# @app.post("/cross-check", response_model=CrossCheckResponse)
-# async def perform_cross_check():
-#     """계약서와 등기부등본을 교차검증합니다. F-6 담당."""
-#     pass
+    Returns:
+        {"term": "확정일자", "definition": "...", "references": [...]}
 
-# # 엔드포인트 6: POST /sessions/{id}/cancel - 계약 취소
-# @app.post("/sessions/{id}/cancel")
-# async def cancel_session(id: str):
-#     """계약을 취소하고 세션을 초기화합니다. F-9 담당."""
-#     pass
+    F-2 담당.
+    """
+    # TODO: B가 RAG 구현할 때까지 임시 응답
+    # from rag.retriever import search_glossary
+    # result = search_glossary(term)
 
-# # 엔드포인트 7: GET /sessions/{id}/notifications - D-day 알림
-# @app.get("/sessions/{id}/notifications", response_model=NotificationResponse)
-# async def get_notifications(id: str):
-#     """현재 단계에 따른 D-day 기한 목록을 반환합니다. F-10 담당."""
-#     pass
+    # 임시 응답
+    return {
+        "term": term,
+        "definition": f"'{term}'에 대한 설명은 B가 RAG를 구현하면 표시됩니다.",
+        "references": []
+    }
+
+
+# ============================================
+# 엔드포인트 5: POST /cross-check - 교차검증 (F-6)
+# ============================================
+
+@app.post("/cross-check", response_model=CrossCheckResponse)
+async def perform_cross_check():
+    """
+    계약서와 등기부등본을 교차검증합니다.
+
+    처리 순서:
+    1. state에서 registry_text, contract_text 확인
+    2. owner_name ↔ landlord_name 비교
+    3. 불일치 시 경고
+
+    ⚠️ 이 기능은 C의 버튼을 누를 때만 실행되는 수동 기능입니다.
+    graph.py에 포함되지 않음 (CLAUDE.md 명시).
+
+    F-6 담당.
+    """
+    global state
+
+    # TODO: B가 cross_check 노드 구현할 때까지 임시 응답
+    # from agent.nodes import cross_check
+    # state = cross_check(state)
+    # result = state["cross_check_result"]
+
+    # 임시 응답
+    if not state.get("registry_text") or not state.get("contract_text"):
+        return CrossCheckResponse(
+            result="등기부등본과 계약서를 모두 업로드해주세요.",
+            status="incomplete"
+        )
+
+    return CrossCheckResponse(
+        result="교차검증 기능은 B가 nodes.py를 완성하면 활성화됩니다.",
+        status="pending"
+    )
+
+
+# ============================================
+# 엔드포인트 6: POST /sessions/{id}/cancel - 계약 취소 (F-9)
+# ============================================
+
+@app.post("/sessions/{id}/cancel")
+async def cancel_session(id: str):
+    """
+    계약을 취소하고 세션을 초기화합니다.
+
+    처리 순서:
+    1. session_cancelled=True 설정
+    2. 업로드된 원본 파일 삭제 (ADR-0004, PII 즉시 폐기)
+    3. state 초기화 (reset_state 호출)
+
+    F-9 담당.
+    """
+    global state, uploaded_file_path
+
+    # 1. 업로드된 파일 삭제 (개인정보 보호)
+    if uploaded_file_path and os.path.exists(uploaded_file_path):
+        try:
+            os.remove(uploaded_file_path)
+            print(f"✅ 파일 삭제 완료: {uploaded_file_path}")
+        except Exception as e:
+            print(f"⚠️ 파일 삭제 실패: {e}")
+
+    # uploads 폴더 내 모든 파일 삭제 (추가 안전장치)
+    for filename in os.listdir(UPLOAD_DIR):
+        file_path = os.path.join(UPLOAD_DIR, filename)
+        try:
+            if os.path.isfile(file_path):
+                os.remove(file_path)
+                print(f"✅ 추가 파일 삭제: {file_path}")
+        except Exception as e:
+            print(f"⚠️ 추가 파일 삭제 실패: {e}")
+
+    # 2. 상태 초기화
+    state = reset_state()
+    uploaded_file_path = None
+
+    return {
+        "message": "계약이 취소되었습니다. 모든 데이터가 삭제되었습니다.",
+        "stage": state["stage"]
+    }
+
+
+# ============================================
+# 엔드포인트 7: GET /sessions/{id}/notifications - D-day 알림 (F-10)
+# ============================================
+
+@app.get("/sessions/{id}/notifications", response_model=NotificationResponse)
+async def get_notifications(id: str):
+    """
+    현재 단계에 따른 D-day 기한 목록을 반환합니다.
+
+    처리 순서:
+    1. state에서 contract_date, balance_date, move_in_date 추출
+    2. calculate_deadlines()로 기한 계산
+    3. format_deadline_message()로 메시지 생성
+
+    F-10 담당.
+    """
+    global state
+
+    # 1. 날짜 정보 추출
+    contract_date = state.get("contract_date")
+    balance_date = state.get("balance_date")
+    move_in_date = state.get("move_in_date")
+
+    # 2. 기한 계산
+    deadlines = calculate_deadlines(
+        contract_date=contract_date,
+        balance_date=balance_date,
+        move_in_date=move_in_date
+    )
+
+    # 3. state에 저장 (B의 get_guide에서 사용)
+    state["deadlines"] = deadlines
+
+    # 4. 현재 단계에 맞는 메시지 생성
+    current_stage = state.get("stage", "집찾는중")
+    deadline_message = format_deadline_message(current_stage, deadlines)
+
+    # 5. 응답 구성
+    response_data = deadlines.copy()
+    if deadline_message:
+        response_data["current_stage_message"] = deadline_message
+
+    return NotificationResponse(deadlines=response_data)
 
 
 # ============================================
