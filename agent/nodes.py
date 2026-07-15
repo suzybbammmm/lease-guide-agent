@@ -432,7 +432,7 @@ def summarize_contract(state: ContractState) -> ContractState:
 def compare_clauses(state: ContractState) -> ContractState:
     """
     계약서 특약란을 표준계약서 조항과 비교해 위험 조항을 찾아낸다.
-    특약란이 비어있으면 LLM 호출 없이 안내 문구만 반환한다.
+    특약란이 비어있으면 빈 배열을 반환한다 (프론트엔드에서 "특약 없음" 표시).
     """
     raw_text = state.get("raw_text", "")
 
@@ -441,13 +441,8 @@ def compare_clauses(state: ContractState) -> ContractState:
     special_clause_text = special_clause_match.group(1).strip() if special_clause_match else ""
 
     if not special_clause_text:
-        state["clause_risks"] = [{
-            "clause": "",
-            "risk": "없음",
-            "reason": "특약 없음, 표준 조건대로 적용돼요.",
-            "revision_request": "",
-            "penalty": False,
-        }]
+        # 특약이 없으면 빈 배열 반환 -> 프론트엔드에서 "특약사항 없음" 메시지 표시
+        state["clause_risks"] = []
         return state
 
     standard_docs = search_relevant_docs(special_clause_text, category="standard")

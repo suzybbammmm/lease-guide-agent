@@ -237,7 +237,7 @@
     const priorAmountInput = $("#input-prior-amount");
 
     const file = fileInput && fileInput.files[0];
-    const marketPrice = marketPriceInput ? marketPriceInput.value : "";
+    const marketPrice = marketPriceInput ? marketPriceInput.value.replace(/,/g, '') : "";
 
     // 필수 입력값 검증: PDF, 사용자 시세(필수)
     if (!file) {
@@ -253,7 +253,8 @@
     formData.append("registry_file", file);  // main.py가 기대하는 필드명으로 수정
     formData.append("market_price", marketPrice);
     // 선순위 금액은 선택 입력 (미입력 시 0으로 계산 - main.py 기본값과 동일)
-    formData.append("senior_claim_amount", priorAmountInput && priorAmountInput.value ? priorAmountInput.value : "0");
+    const priorAmount = priorAmountInput && priorAmountInput.value ? priorAmountInput.value.replace(/,/g, '') : "0";
+    formData.append("senior_claim_amount", priorAmount);
 
     setLoading(true, "문서 분석 중입니다.");
 
@@ -653,10 +654,10 @@
 
     // 위험 조항이 있는 경우 기존 로직
     clauseRisks.forEach((risk) => {
-      // 문자열만 오는 경우 / { clause, reason, suggestion } 객체로 오는 경우 모두 대응
+      // 문자열만 오는 경우 / { clause, reason, revision_request } 객체로 오는 경우 모두 대응
       const clauseText = typeof risk === "string" ? risk : risk.clause || "";
       const reason = typeof risk === "string" ? "" : risk.reason || "";
-      const suggestion = typeof risk === "string" ? "" : risk.suggestion || "";
+      const revisionRequest = typeof risk === "string" ? "" : (risk.revision_request || risk.suggestion || "");
 
       if (!clauseText) return; // 빈 조항은 건너뛰기
 
@@ -669,12 +670,12 @@
 
       if (reason) {
         const reasonEl = document.createElement("p");
-        reasonEl.textContent = "이유: " + reason;
+        reasonEl.textContent = "⚠️ 위험 이유: " + reason;
         card.appendChild(reasonEl);
       }
-      if (suggestion) {
+      if (revisionRequest) {
         const suggestionEl = document.createElement("p");
-        suggestionEl.textContent = "이렇게 수정 요청해보세요: " + suggestion;
+        suggestionEl.textContent = "💡 수정 요청 문구: " + revisionRequest;
         card.appendChild(suggestionEl);
       }
 
@@ -1336,8 +1337,10 @@
     try {
       const formData = new FormData();
       formData.append('contract_file', file);
-      formData.append('market_price', document.getElementById('input-market-price')?.value || '0');
-      formData.append('senior_claim_amount', document.getElementById('input-prior-amount')?.value || '0');
+      const marketPriceValue = document.getElementById('input-market-price')?.value || '0';
+      const priorAmountValue = document.getElementById('input-prior-amount')?.value || '0';
+      formData.append('market_price', marketPriceValue.replace(/,/g, ''));
+      formData.append('senior_claim_amount', priorAmountValue.replace(/,/g, ''));
 
       const res = await fetch('/analyze', { method: 'POST', body: formData });
       if (!res.ok) throw new Error('계약서 분석 실패');

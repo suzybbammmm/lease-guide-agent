@@ -110,7 +110,8 @@
                   <div class="upload-field">
                     <label for="input-market-price">사용자 입력 시세 <span class="required-mark">(필수)</span></label>
                     <div class="input-with-unit">
-                      <input type="number" id="input-market-price" inputmode="numeric" min="0" step="1" placeholder="예: 500000000" />
+                      <input type="text" id="input-market-price" inputmode="numeric" placeholder="예: 500,000,000"
+                        onkeyup="this.value = formatNumber(this.value.replace(/,/g, ''))" />
                       <span class="field-unit">원</span>
                     </div>
                   </div>
@@ -118,7 +119,8 @@
                   <div class="upload-field">
                     <label for="input-prior-amount">선순위 금액 <span class="optional-mark">(선택)</span></label>
                     <div class="input-with-unit">
-                      <input type="number" id="input-prior-amount" inputmode="numeric" min="0" step="1" placeholder="미입력 시 0으로 계산" />
+                      <input type="text" id="input-prior-amount" inputmode="numeric" placeholder="미입력 시 0으로 계산"
+                        onkeyup="this.value = formatNumber(this.value.replace(/,/g, ''))" />
                       <span class="field-unit">원</span>
                     </div>
                   </div>

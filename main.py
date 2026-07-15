@@ -66,6 +66,7 @@ class AnalyzeResponse(BaseModel):
     registry_ocr_data: Optional[dict] = None  # 등기부등본 OCR 원시 데이터 (표제부/갑구/을구)
     contract_ocr_data: Optional[dict] = None  # 계약서 OCR 원시 데이터
     registry_summary: Optional[dict] = None  # 등기부등본 LLM 요약 (표제부/갑구/을구)
+    clause_risks: list = []  # 특약 위험도 분석 결과 (F-5)
 
 
 class CrossCheckResponse(BaseModel):
@@ -245,7 +246,8 @@ async def analyze_contract(
             seizure_detected=result.get("seizure_detected", False),
             registry_ocr_data=registry_ocr,
             contract_ocr_data=contract_ocr,
-            registry_summary=registry_summary
+            registry_summary=registry_summary,
+            clause_risks=result.get("clause_risks", [])
         )
     except Exception as e:
         raise HTTPException(
