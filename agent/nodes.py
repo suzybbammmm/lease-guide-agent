@@ -162,22 +162,26 @@ def analyze_risk(state: ContractState) -> ContractState:
     """
     등기부등본/계약서 텍스트에서 근저당, 선순위보증금, 독소조항, 압류를 확인하고
     위험도(위험/주의/안전)와 위험 항목 리스트를 산출한다.
+
+    압류/가압류가 감지되면 seizure_detected=True 플래그를 설정하고 risk_level을 "위험"으로 처리한다.
     """
     raw_text = state.get("raw_text", "")
 
-    prompt = f"""아래 등기부등본/계약서 텍스트에서 [근저당, 선순위보증금, 독소조항, 압류]를
+    prompt = f"""아래 등기부등본/계약서 텍스트에서 [근저당, 선순위보증금, 독소조항, 압류/가압류/가처분]를
 확인하고 위험도(위험/주의/안전)와 위험 항목 리스트를 JSON으로 반환해줘.
 
 주의사항:
 - 이것은 법률 자문이 아니며, 사용자가 스스로 확인해야 할 체크포인트 안내임을 명시할 것
 - "위험도: 상"처럼 단정적으로 판정하는 문구는 쓰지 말고, 설명하는 톤을 유지할 것
 - 근저당이 있다면 채권최고액(원 단위 숫자)을 max_claim_amount 필드로 함께 추출할 것
+- 압류/가압류/가처분이 감지되면 seizure_detected를 true로 설정할 것
 
 반환 형식 (JSON만, 다른 텍스트 없이):
 {{
   "risk_level": "위험" | "주의" | "안전",
   "risk_items": ["설명 문구1", "설명 문구2"],
   "max_claim_amount": 숫자 또는 null,
+  "seizure_detected": true | false,
   "notice": "법률 자문이 아닌 체크포인트 안내라는 문구"
 }}
 
@@ -191,6 +195,16 @@ def analyze_risk(state: ContractState) -> ContractState:
     risk_level = parsed.get("risk_level", "확인 어려움")
     risk_items = parsed.get("risk_items", [])
     max_claim_amount = parsed.get("max_claim_amount")
+    seizure_detected = parsed.get("seizure_detected", False)
+
+    # 정규식으로도 압류/가압류/가처분 직접 감지 (LLM이 놓친 경우 대비)
+    seizure_keywords = ["압류", "가압류", "가처분", "경매개시"]
+    if not seizure_detected:
+        for keyword in seizure_keywords:
+            if keyword in raw_text:
+                seizure_detected = True
+                print(f"[DEBUG] nodes.py - 정규식으로 '{keyword}' 감지 → seizure_detected=True")
+                break
 
     # LLM이 max_claim_amount를 추출 못했으면 정규식으로 재시도
     if not max_claim_amount:
@@ -208,14 +222,23 @@ def analyze_risk(state: ContractState) -> ContractState:
             except ValueError:
                 pass
 
-    # 근저당 금액이 추출됐고 사용자 시세가 있으면 규칙기반으로 비율을 별도 계산해 추가
+    # 압류/가압류가 감지된 경우: 별도 처리
     market_price = state.get("market_price", 0.0)
     senior_claim_amount = state.get("senior_claim_amount", 0.0)
     risk_ratio = None
 
     print(f"[DEBUG] nodes.py - market_price: {market_price}, senior_claim_amount: {senior_claim_amount}, max_claim_amount: {max_claim_amount}")
+    print(f"[DEBUG] nodes.py - seizure_detected: {seizure_detected}")
 
-    if max_claim_amount:
+    if seizure_detected:
+        # 압류/가압류가 있으면 비율 계산 건너뛰고 위험으로 처리
+        risk_level = "위험"
+        risk_ratio = None  # 비율 계산하지 않음
+        if "압류" not in " ".join(risk_items):  # 중복 방지
+            risk_items.append("⚠️ 압류·가압류·가처분이 감지되었습니다. 계약 전 반드시 전문가와 상담하세요.")
+        print(f"[DEBUG] nodes.py - 압류 감지 → risk_level='위험', risk_ratio=None")
+    elif max_claim_amount:
+        # 일반 케이스: 근저당 비율 계산
         ratio = calculate_risk_ratio(
             max_claim_amount=float(max_claim_amount),
             market_price=market_price,
@@ -247,6 +270,7 @@ def analyze_risk(state: ContractState) -> ContractState:
     state["risk_level"] = risk_level
     state["risk_items"] = risk_items
     state["risk_ratio"] = risk_ratio  # 비율 저장 (UI에서 사용)
+    state["seizure_detected"] = seizure_detected  # 압류 감지 플래그 저장
     return state
 
 

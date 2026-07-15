@@ -287,10 +287,11 @@
     console.log("전체 데이터:", data);
     console.log("risk_level:", data.risk_level);
     console.log("risk_ratio:", data.risk_ratio);
+    console.log("seizure_detected:", data.seizure_detected);
 
     // 1) 위험도 배지 색상 및 비율 표시
     renderRiskBadge(data.risk_level);
-    renderRiskRatio(data.risk_ratio);
+    renderRiskRatio(data.risk_ratio, data.seizure_detected);
 
     // 2) 위험 항목 목록 (risk_items)
     renderRiskItems(data.risk_items);
@@ -427,7 +428,7 @@
   }
 
   // 위험 비율을 화면에 표시하고 막대바 인디케이터를 업데이트합니다.
-  function renderRiskRatio(riskRatio) {
+  function renderRiskRatio(riskRatio, seizureDetected) {
     const percentageEl = $("#risk-percentage");
     const indicator = $("#risk-bar-indicator");
 
@@ -437,7 +438,22 @@
     }
 
     // 디버깅: riskRatio 값 확인
-    console.log("renderRiskRatio 호출됨:", riskRatio, "타입:", typeof riskRatio);
+    console.log("renderRiskRatio 호출됨:", riskRatio, "타입:", typeof riskRatio, "seizureDetected:", seizureDetected);
+
+    // 압류/가압류가 감지된 경우: 명확한 안내 표시
+    if (seizureDetected) {
+      console.warn("압류/가압류 감지 → 비율 계산 생략");
+      percentageEl.textContent = "압류 감지";
+      percentageEl.style.fontSize = "16px"; // 글자 크기 조정
+      if (indicator) {
+        indicator.style.left = "100%"; // 막대 끝으로 이동 (위험 표시)
+        indicator.style.backgroundColor = "#DC2626"; // 빨간색
+      }
+      return;
+    }
+
+    // 원래 글자 크기로 복원
+    percentageEl.style.fontSize = "";
 
     // riskRatio가 null이거나 undefined이면 "계산 불가" 표시
     if (riskRatio === null || riskRatio === undefined) {
@@ -469,6 +485,7 @@
     if (indicator) {
       const indicatorPosition = Math.min(Math.max(ratio, 0), 100);
       indicator.style.left = indicatorPosition + "%";
+      indicator.style.backgroundColor = ""; // 기본 색상으로 복원
       console.log("인디케이터 위치 설정:", indicatorPosition + "%");
     }
   }
