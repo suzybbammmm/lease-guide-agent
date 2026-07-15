@@ -197,6 +197,10 @@ def analyze_risk(state: ContractState) -> ContractState:
     max_claim_amount = parsed.get("max_claim_amount")
     seizure_detected = parsed.get("seizure_detected", False)
 
+    # 디버깅: LLM 응답 및 추출 결과 확인
+    print(f"[DEBUG] nodes.py - LLM 응답: {response_text[:500]}...")
+    print(f"[DEBUG] nodes.py - LLM 추출 max_claim_amount: {max_claim_amount}, seizure_detected: {seizure_detected}")
+
     # 정규식으로도 압류/가압류/가처분 직접 감지 (LLM이 놓친 경우 대비)
     # OCR 오류나 공백 등을 고려해 더 유연하게 검사
     seizure_patterns = [
@@ -216,19 +220,43 @@ def analyze_risk(state: ContractState) -> ContractState:
 
     # LLM이 max_claim_amount를 추출 못했으면 정규식으로 재시도
     if not max_claim_amount:
-        # "채권최고액" 또는 "최고액" 다음에 나오는 숫자 (천단위 구분자 포함)
-        amount_pattern = r"(?:채권\s*최고액|최고액)[\s:：]*([0-9,]+)\s*(?:원|만원)"
-        amount_match = re.search(amount_pattern, raw_text)
-        if amount_match:
-            amount_str = amount_match.group(1).replace(",", "")
-            try:
-                max_claim_amount = float(amount_str)
-                # "만원" 단위면 10000 곱하기
-                if "만원" in amount_match.group(0):
-                    max_claim_amount *= 10000
-                print(f"[DEBUG] nodes.py - 정규식으로 max_claim_amount 추출: {max_claim_amount}")
-            except ValueError:
-                pass
+        # 다양한 패턴으로 채권최고액 추출 시도
+        amount_patterns = [
+            # 패턴 1: "채권최고액 금 123,456,789원"
+            r"채\s*권\s*최\s*고\s*액[^\d]*금?\s*([0-9,]+)\s*원",
+            # 패턴 2: "최고액 금 123,456,789원"
+            r"최\s*고\s*액[^\d]*금?\s*([0-9,]+)\s*원",
+            # 패턴 3: "채권최고액:123456789"
+            r"채\s*권\s*최\s*고\s*액\s*[:：]\s*([0-9,]+)",
+            # 패턴 4: "채권최고액 6,000만원" (만원 단위)
+            r"채\s*권\s*최\s*고\s*액[^\d]*금?\s*([0-9,]+)\s*만\s*원",
+            # 패턴 5: "최고액 6,000만원" (만원 단위)
+            r"최\s*고\s*액[^\d]*금?\s*([0-9,]+)\s*만\s*원",
+            # 패턴 6: "근저당권설정 금123,456,789원"
+            r"근\s*저\s*당\s*권\s*설\s*정[^\d]*금?\s*([0-9,]+)\s*원",
+        ]
+
+        for pattern in amount_patterns:
+            amount_match = re.search(pattern, raw_text)
+            if amount_match:
+                amount_str = amount_match.group(1).replace(",", "")
+                try:
+                    max_claim_amount = float(amount_str)
+                    # "만원" 단위면 10000 곱하기
+                    if "만" in amount_match.group(0):
+                        max_claim_amount *= 10000
+                    print(f"[DEBUG] nodes.py - 정규식으로 max_claim_amount 추출: {max_claim_amount} (패턴: {pattern})")
+                    break
+                except ValueError:
+                    continue
+
+        # 여전히 추출 실패 시 raw_text의 일부를 출력하여 디버깅
+        if not max_claim_amount:
+            # "채권" 또는 "최고액" 키워드 주변 텍스트 출력
+            keyword_matches = re.finditer(r".{0,50}(?:채권|최고액).{0,100}", raw_text)
+            for match in keyword_matches:
+                print(f"[DEBUG] nodes.py - '채권/최고액' 주변 텍스트: {match.group()}")
+            print(f"[DEBUG] nodes.py - max_claim_amount 추출 실패. raw_text 길이: {len(raw_text)}")
 
     # 압류/가압류가 감지된 경우: 별도 처리
     market_price = state.get("market_price", 0.0)
