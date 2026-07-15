@@ -299,6 +299,13 @@ def analyze_risk(state: ContractState) -> ContractState:
         else:
             risk_items = risk_items + ["시세 정보가 없어 비율 계산은 생략하고, 근저당 설정 여부만 안내드려요."]
             print(f"[DEBUG] nodes.py - ratio 계산 실패 (None)")
+    else:
+        # 압류도 없고 채권최고액도 추출되지 않은 경우
+        print(f"[DEBUG] nodes.py - max_claim_amount 없음, seizure_detected=False")
+        if risk_level == "위험" or risk_level == "주의":
+            # LLM이 위험/주의로 판정했지만 금액을 추출하지 못한 경우
+            risk_items.append("⚠️ 위험 요소가 감지되었으나 정확한 금액 정보를 추출하지 못했습니다. 등기부등본을 직접 확인해 주세요.")
+        print(f"[DEBUG] nodes.py - LLM 판정: risk_level={risk_level}, 하지만 max_claim_amount 추출 실패")
 
     print(f"[DEBUG] nodes.py - 최종 risk_ratio: {risk_ratio} (타입: {type(risk_ratio)})")
     print(f"[DEBUG] nodes.py - 최종 risk_level: {risk_level}")
