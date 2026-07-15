@@ -62,6 +62,7 @@ class AnalyzeResponse(BaseModel):
     owner_name: str
     tenant_name: str
     risk_ratio: Optional[float] = None  # 위험 비율 (근저당·선순위 비율)
+    seizure_detected: bool = False  # 압류/가압류 감지 플래그
     registry_ocr_data: Optional[dict] = None  # 등기부등본 OCR 원시 데이터 (표제부/갑구/을구)
     contract_ocr_data: Optional[dict] = None  # 계약서 OCR 원시 데이터
     registry_summary: Optional[dict] = None  # 등기부등본 LLM 요약 (표제부/갑구/을구)
@@ -239,6 +240,7 @@ async def analyze_contract(
             owner_name=result.get("owner_name", ""),
             tenant_name=result.get("tenant_name", ""),
             risk_ratio=risk_ratio_value,
+            seizure_detected=result.get("seizure_detected", False),
             registry_ocr_data=registry_ocr,
             contract_ocr_data=contract_ocr,
             registry_summary=registry_summary
