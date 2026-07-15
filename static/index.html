@@ -88,7 +88,7 @@
         <section id="phase-1-panel" class="phase-panel" data-phase-index="1">
           <div class="phase-heading">
             <span class="phase-heading-icon" aria-hidden="true">⌂</span>
-            <span class="phase-heading-text">Phase 1. 등기부등본 분석</span>
+            <span class="phase-heading-text" style="font-size: 24px; font-weight: 700;">Phase 1. 등기부등본 분석</span>
           </div>
           <p class="panel-description">계약할 집의 등기부등본을 업로드하면 주소를 기반으로 건물 리포트를 만들어드려요.</p>
 
@@ -98,7 +98,7 @@
               <!-- Step 1: 등기부등본 업로드 -->
               <section id="step-1-panel" class="wizard-step-container" data-wizard-step="1">
                 <div class="card">
-                  <h3 class="card-title">1. 등기부등본 업로드</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">1. 등기부등본 업로드</h3>
 
                   <div class="dropzone">
                     <span class="dropzone-icon" aria-hidden="true">⬆</span>
@@ -132,7 +132,7 @@
 
                 <!-- 위험도 분석 결과 -->
                 <div class="card" id="risk-ratio-panel">
-                  <h3 class="card-title">위험도 분석</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">위험도 분석</h3>
                   <div class="risk-ratio-result" data-mode="calculated">
 
                     <div class="risk-summary">
@@ -192,7 +192,7 @@
 
                 <!-- 건물 리포트 (건축HUB·실거래가 연동 예정, B 담당 신규 모듈 자리) -->
                 <div class="card">
-                  <h3 class="card-title">2. 건물 리포트</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">2. 건물 리포트</h3>
                   <div class="building-report-grid" id="building-report-grid">
                     <div class="card">
                       <div class="building-report-item-head">
@@ -253,7 +253,7 @@
         <section id="phase-2-panel" class="phase-panel hidden" data-phase-index="2">
           <div class="phase-heading">
             <span class="phase-heading-icon" aria-hidden="true">✎</span>
-            <span class="phase-heading-text">Phase 2. 계약서 검토·분석</span>
+            <span class="phase-heading-text" style="font-size: 24px; font-weight: 700;">Phase 2. 계약서 검토·분석</span>
           </div>
           <p class="panel-description">임대차 계약서를 업로드하면 특약사항·필수 기재사항·교차검증을 도와드려요.</p>
 
@@ -263,7 +263,7 @@
               <!-- Step 3: 계약서 업로드 -->
               <section id="step-3-panel" class="wizard-step-container hidden" data-wizard-step="3">
                 <div class="card">
-                  <h3 class="card-title">임대차 계약서 업로드</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">임대차 계약서 업로드</h3>
 
                   <div class="dropzone">
                     <span class="dropzone-icon" aria-hidden="true">⬆</span>
@@ -284,12 +284,12 @@
               <section id="step-4-panel" class="wizard-step-container hidden" data-wizard-step="4">
 
                 <div class="card">
-                  <h3 class="card-title">계약서 요약</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">계약서 요약</h3>
                   <div id="contract-summary-content"></div>
                 </div>
 
                 <div class="card">
-                  <h3 class="card-title">필수 기재사항 확인</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">필수 기재사항 확인</h3>
                   <ul id="required-fields-list" class="checklist">
                     <li class="check-ok">✔ 계약기간</li>
                     <li class="check-ok">✔ 주소</li>
@@ -298,12 +298,12 @@
                 </div>
 
                 <div class="card">
-                  <h3 class="card-title">특약사항 검토</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">특약사항 검토</h3>
                   <div id="special-terms-accordion" class="accordion-container"></div>
                 </div>
 
                 <div class="card">
-                  <h3 class="card-title">계약서 인식 결과 (확인·수정 가능)</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">계약서 인식 결과 (확인·수정 가능)</h3>
                   <p class="field-group-hint">
                     특히 금액·날짜·특약사항은 인식 오류가 잦습니다. 원문 이미지를 함께 확인해주세요.
                   </p>
@@ -319,7 +319,7 @@
               <!-- Step 5: 교차검증 -->
               <section id="step-5-panel" class="wizard-step-container hidden" data-wizard-step="5">
                 <div class="card">
-                  <h3 class="card-title">소유자·임대인 교차검증</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">소유자·임대인 교차검증</h3>
                   <p class="field-group-hint">등기부등본과 계약서에서 인식된 값을 비교합니다. 다르면 직접 선택하거나 새로 입력해주세요.</p>
                   <div id="cross-check-field-group" class="ocr-field-group"></div>
                   <button type="button" class="btn btn-secondary" id="cross-check-btn">다시 확인</button>
@@ -351,7 +351,7 @@
         <section id="phase-3-panel" class="phase-panel hidden" data-phase-index="3">
           <div class="phase-heading">
             <span class="phase-heading-icon" aria-hidden="true">☑</span>
-            <span class="phase-heading-text">Phase 3. 계약 진행 체크리스트</span>
+            <span class="phase-heading-text" style="font-size: 24px; font-weight: 700;">Phase 3. 계약 진행 체크리스트</span>
           </div>
           <p class="panel-description">전입신고·확정일자 등 계약 후 챙겨야 할 절차와 기한을 안내해드려요.</p>
 
@@ -370,7 +370,7 @@
         <section id="phase-4-panel" class="phase-panel hidden" data-phase-index="4">
           <div class="phase-heading">
             <span class="phase-heading-icon" aria-hidden="true">▤</span>
-            <span class="phase-heading-text">Phase 4. 계약 리포트 추출</span>
+            <span class="phase-heading-text" style="font-size: 24px; font-weight: 700;">Phase 4. 계약 리포트 추출</span>
           </div>
           <p class="panel-description">지금까지의 분석 내용을 계약 리포트로 정리해드려요.</p>
 
