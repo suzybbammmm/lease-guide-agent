@@ -657,18 +657,10 @@
   function renderRegistrySummary(summary) {
     console.log('등기부등본 요약:', summary);
 
-    // 용어사전 정보를 전역으로 저장 (클릭 이벤트에서 사용)
-    const glossaryMap = {};
-    if (summary.glossary_terms) {
-      summary.glossary_terms.forEach(item => {
-        glossaryMap[item.term] = item.definition;
-      });
-    }
-
-    // 표제부 섹션
+    // 표제부 섹션 - highlightGlossaryTermsInText 사용 (F-2 용어사전 기능)
     const titleSection = document.getElementById('registry-field-group-title');
     if (titleSection && summary.title_summary) {
-      const highlightedTitle = highlightGlossaryTerms(summary.title_summary, glossaryMap);
+      const highlightedTitle = highlightGlossaryTermsInText(summary.title_summary);
       titleSection.innerHTML = `
         <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
           ${highlightedTitle}
@@ -676,10 +668,10 @@
       `;
     }
 
-    // 갑구 섹션
+    // 갑구 섹션 - highlightGlossaryTermsInText 사용 (F-2 용어사전 기능)
     const ownerSection = document.getElementById('registry-field-group-owner');
     if (ownerSection && summary.gap_summary) {
-      const highlightedGap = highlightGlossaryTerms(summary.gap_summary, glossaryMap);
+      const highlightedGap = highlightGlossaryTermsInText(summary.gap_summary);
       ownerSection.innerHTML = `
         <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
           ${highlightedGap}
@@ -687,89 +679,18 @@
       `;
     }
 
-    // 을구 섹션
+    // 을구 섹션 - highlightGlossaryTermsInText 사용 (F-2 용어사전 기능)
     const mortgageSection = document.getElementById('registry-field-group-rights');
     if (mortgageSection && summary.eul_summary) {
-      const highlightedEul = highlightGlossaryTerms(summary.eul_summary, glossaryMap);
+      const highlightedEul = highlightGlossaryTermsInText(summary.eul_summary);
       mortgageSection.innerHTML = `
         <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
           ${highlightedEul}
         </div>
       `;
     }
-
-    // 용어 클릭 이벤트 등록
-    attachGlossaryClickEvents();
   }
 
-  // 용어사전 용어를 하이라이트하는 함수
-  function highlightGlossaryTerms(text, glossaryMap) {
-    if (!glossaryMap || Object.keys(glossaryMap).length === 0) {
-      return escapeHtml(text);
-    }
-
-    // 용어를 길이 내림차순으로 정렬 (긴 용어가 먼저 매칭되도록)
-    const terms = Object.keys(glossaryMap).sort((a, b) => b.length - a.length);
-
-    let result = escapeHtml(text);
-
-    terms.forEach(term => {
-      const escapedTerm = escapeHtml(term);
-      const regex = new RegExp(escapedTerm, 'g');
-
-      result = result.replace(regex, (match) => {
-        return `<span class="glossary-term" data-term="${escapeHtml(term)}" data-definition="${escapeHtml(glossaryMap[term])}">${match}</span>`;
-      });
-    });
-
-    return result;
-  }
-
-  // 용어 클릭 이벤트 등록
-  function attachGlossaryClickEvents() {
-    document.querySelectorAll('.glossary-term').forEach(termEl => {
-      termEl.addEventListener('click', function(e) {
-        e.stopPropagation();
-
-        const term = this.dataset.term;
-        const definition = this.dataset.definition;
-
-        // 기존 토글 박스가 있으면 제거
-        const existingTooltip = document.querySelector('.glossary-tooltip');
-        if (existingTooltip && existingTooltip.dataset.term === term) {
-          existingTooltip.remove();
-          return;
-        }
-
-        // 모든 토글 박스 제거
-        document.querySelectorAll('.glossary-tooltip').forEach(el => el.remove());
-
-        // 새 토글 박스 생성
-        const tooltip = document.createElement('div');
-        tooltip.className = 'glossary-tooltip';
-        tooltip.dataset.term = term;
-        tooltip.innerHTML = `
-          <div class="glossary-tooltip-header">
-            <strong>${escapeHtml(term)}</strong>
-            <button class="glossary-tooltip-close" onclick="this.parentElement.parentElement.remove()">×</button>
-          </div>
-          <div class="glossary-tooltip-body">
-            ${escapeHtml(definition)}
-          </div>
-        `;
-
-        // 용어 바로 아래에 삽입
-        this.parentNode.insertBefore(tooltip, this.nextSibling);
-      });
-    });
-
-    // 문서 클릭 시 모든 토글 닫기
-    document.addEventListener('click', function(e) {
-      if (!e.target.closest('.glossary-term') && !e.target.closest('.glossary-tooltip')) {
-        document.querySelectorAll('.glossary-tooltip').forEach(el => el.remove());
-      }
-    });
-  }
 
   // 등기부등본 OCR 원문 렌더링 (폴백용)
   function renderRegistryOcrData(ocrData) {
