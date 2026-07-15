@@ -223,7 +223,7 @@ async def analyze_contract(
 
         # B의 analyze_risk()는 규칙기반 계산에 집중하도록 stage를 건드리지 않으므로,
         # 분석이 끝난 시점에 main.py가 명시적으로 다음 단계로 전환한다.
-        state = update_stage(result, "계약서검토")
+        state = update_stage(result, "계약서검토중")
 
         # 5. 결과 반환 (low_confidence_fields 및 OCR 원시 데이터, LLM 요약 포함)
         risk_ratio_value = result.get("risk_ratio", None)
