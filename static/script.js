@@ -670,13 +670,8 @@
     if (titleSection && summary.title_summary) {
       const highlightedTitle = highlightGlossaryTerms(summary.title_summary, glossaryMap);
       titleSection.innerHTML = `
-        <div class="ocr-field">
-          <div class="ocr-field-head">
-            <span class="ocr-field-label">표제부 (건물의 표시)</span>
-          </div>
-          <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
-            ${highlightedTitle}
-          </div>
+        <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+          ${highlightedTitle}
         </div>
       `;
     }
@@ -686,13 +681,8 @@
     if (ownerSection && summary.gap_summary) {
       const highlightedGap = highlightGlossaryTerms(summary.gap_summary, glossaryMap);
       ownerSection.innerHTML = `
-        <div class="ocr-field">
-          <div class="ocr-field-head">
-            <span class="ocr-field-label">갑구 (소유권에 관한 사항)</span>
-          </div>
-          <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
-            ${highlightedGap}
-          </div>
+        <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+          ${highlightedGap}
         </div>
       `;
     }
@@ -702,13 +692,8 @@
     if (mortgageSection && summary.eul_summary) {
       const highlightedEul = highlightGlossaryTerms(summary.eul_summary, glossaryMap);
       mortgageSection.innerHTML = `
-        <div class="ocr-field">
-          <div class="ocr-field-head">
-            <span class="ocr-field-label">을구 (소유권 이외의 권리에 관한 사항)</span>
-          </div>
-          <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
-            ${highlightedEul}
-          </div>
+        <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+          ${highlightedEul}
         </div>
       `;
     }
