@@ -303,8 +303,8 @@
     // 4) 필수 기재사항 누락 안내 (missing_fields)
     renderMissingFields(data.missing_fields);
 
-    // 5) 저신뢰 OCR 필드 -> 수정 가능한 입력칸 (low_confidence_fields)
-    renderLowConfidenceFields(data.low_confidence_fields);
+    // 5) 저신뢰 OCR 필드는 제거됨 (사용자 요청)
+    // renderLowConfidenceFields(data.low_confidence_fields);
 
     // 6) 특약 위험 하이라이트 (F-5) - 백엔드 그래프가 아직 완성 전이라 없을 수 있음
     renderClauseRisks(data.clause_risks);
