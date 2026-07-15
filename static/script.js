@@ -443,7 +443,7 @@
     // 압류/가압류가 감지된 경우: 명확한 안내 표시
     if (seizureDetected) {
       console.warn("압류/가압류 감지 → 비율 계산 생략");
-      percentageEl.textContent = "압류 감지";
+      percentageEl.textContent = "압류가 존재해요";
       percentageEl.style.fontSize = "16px"; // 글자 크기 조정
       if (indicator) {
         indicator.style.left = "100%"; // 막대 끝으로 이동 (위험 표시)
