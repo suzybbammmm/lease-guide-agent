@@ -431,6 +431,7 @@
   function renderRiskRatio(riskRatio, seizureDetected) {
     const percentageEl = $("#risk-percentage");
     const indicator = $("#risk-bar-indicator");
+    const formulaEl = document.querySelector(".risk-ratio-formula");
 
     if (!percentageEl) {
       console.warn("risk-percentage 요소를 찾을 수 없습니다.");
@@ -440,11 +441,19 @@
     // 디버깅: riskRatio 값 확인
     console.log("renderRiskRatio 호출됨:", riskRatio, "타입:", typeof riskRatio, "seizureDetected:", seizureDetected);
 
-    // 압류/가압류가 감지된 경우: 명확한 안내 표시
+    // 압류/가압류가 감지된 경우: 명확한 경고 표시
     if (seizureDetected) {
       console.warn("압류/가압류 감지 → 비율 계산 생략");
       percentageEl.textContent = "압류가 존재해요";
-      percentageEl.style.fontSize = "16px"; // 글자 크기 조정
+      percentageEl.style.fontSize = "28px"; // 글자 크기 키움
+      percentageEl.style.color = "#DC2626"; // 빨간색 강조
+      percentageEl.style.fontWeight = "700"; // 볼드
+
+      // 계산식 숨기기
+      if (formulaEl) {
+        formulaEl.style.display = "none";
+      }
+
       if (indicator) {
         indicator.style.left = "100%"; // 막대 끝으로 이동 (위험 표시)
         indicator.style.backgroundColor = "#DC2626"; // 빨간색
@@ -452,8 +461,15 @@
       return;
     }
 
-    // 원래 글자 크기로 복원
+    // 원래 스타일 복원
     percentageEl.style.fontSize = "";
+    percentageEl.style.color = "";
+    percentageEl.style.fontWeight = "";
+
+    // 계산식 다시 표시
+    if (formulaEl) {
+      formulaEl.style.display = "";
+    }
 
     // riskRatio가 null이거나 undefined이면 "계산 불가" 표시
     if (riskRatio === null || riskRatio === undefined) {
