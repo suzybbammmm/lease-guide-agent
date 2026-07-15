@@ -439,17 +439,27 @@
     // 디버깅: riskRatio 값 확인
     console.log("renderRiskRatio 호출됨:", riskRatio, "타입:", typeof riskRatio);
 
-    // riskRatio가 null이거나 undefined면 0으로 처리
-    let ratio = 0;
-    if (riskRatio !== null && riskRatio !== undefined) {
-      ratio = Number(riskRatio);
-      if (isNaN(ratio)) {
-        console.error("riskRatio가 숫자가 아닙니다:", riskRatio);
-        ratio = 0;
+    // riskRatio가 null이거나 undefined이면 "계산 불가" 표시
+    if (riskRatio === null || riskRatio === undefined) {
+      console.warn("riskRatio가 null 또는 undefined입니다. 시세 정보가 없거나 근저당 금액을 추출하지 못했습니다.");
+      percentageEl.textContent = "계산 불가";
+      if (indicator) {
+        indicator.style.left = "0%";
       }
+      return;
     }
 
-    // "0,0%" 문제 해결: 명시적으로 소수점 1자리로 포맷
+    let ratio = Number(riskRatio);
+    if (isNaN(ratio)) {
+      console.error("riskRatio가 숫자가 아닙니다:", riskRatio);
+      percentageEl.textContent = "오류";
+      if (indicator) {
+        indicator.style.left = "0%";
+      }
+      return;
+    }
+
+    // 소수점 1자리로 포맷
     const displayText = ratio.toFixed(1) + "%";
     console.log("표시할 텍스트:", displayText);
 

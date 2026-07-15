@@ -192,10 +192,28 @@ def analyze_risk(state: ContractState) -> ContractState:
     risk_items = parsed.get("risk_items", [])
     max_claim_amount = parsed.get("max_claim_amount")
 
+    # LLM이 max_claim_amount를 추출 못했으면 정규식으로 재시도
+    if not max_claim_amount:
+        # "채권최고액" 또는 "최고액" 다음에 나오는 숫자 (천단위 구분자 포함)
+        amount_pattern = r"(?:채권\s*최고액|최고액)[\s:：]*([0-9,]+)\s*(?:원|만원)"
+        amount_match = re.search(amount_pattern, raw_text)
+        if amount_match:
+            amount_str = amount_match.group(1).replace(",", "")
+            try:
+                max_claim_amount = float(amount_str)
+                # "만원" 단위면 10000 곱하기
+                if "만원" in amount_match.group(0):
+                    max_claim_amount *= 10000
+                print(f"[DEBUG] nodes.py - 정규식으로 max_claim_amount 추출: {max_claim_amount}")
+            except ValueError:
+                pass
+
     # 근저당 금액이 추출됐고 사용자 시세가 있으면 규칙기반으로 비율을 별도 계산해 추가
     market_price = state.get("market_price", 0.0)
     senior_claim_amount = state.get("senior_claim_amount", 0.0)
     risk_ratio = None
+
+    print(f"[DEBUG] nodes.py - market_price: {market_price}, senior_claim_amount: {senior_claim_amount}, max_claim_amount: {max_claim_amount}")
 
     if max_claim_amount:
         ratio = calculate_risk_ratio(
