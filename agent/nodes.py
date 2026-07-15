@@ -198,12 +198,20 @@ def analyze_risk(state: ContractState) -> ContractState:
     seizure_detected = parsed.get("seizure_detected", False)
 
     # 정규식으로도 압류/가압류/가처분 직접 감지 (LLM이 놓친 경우 대비)
-    seizure_keywords = ["압류", "가압류", "가처분", "경매개시"]
+    # OCR 오류나 공백 등을 고려해 더 유연하게 검사
+    seizure_patterns = [
+        r"압\s*류",          # "압류", "압 류" 등
+        r"가\s*압\s*류",     # "가압류", "가 압 류" 등
+        r"가\s*처\s*분",     # "가처분", "가 처 분" 등
+        r"경\s*매\s*개\s*시", # "경매개시", "경 매 개 시" 등
+        r"경\s*매",          # "경매" 단독
+    ]
+
     if not seizure_detected:
-        for keyword in seizure_keywords:
-            if keyword in raw_text:
+        for pattern in seizure_patterns:
+            if re.search(pattern, raw_text):
                 seizure_detected = True
-                print(f"[DEBUG] nodes.py - 정규식으로 '{keyword}' 감지 → seizure_detected=True")
+                print(f"[DEBUG] nodes.py - 정규식으로 압류 관련 키워드 감지 (패턴: {pattern}) → seizure_detected=True")
                 break
 
     # LLM이 max_claim_amount를 추출 못했으면 정규식으로 재시도

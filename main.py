@@ -228,8 +228,10 @@ async def analyze_contract(
 
         # 5. 결과 반환 (low_confidence_fields 및 OCR 원시 데이터, LLM 요약 포함)
         risk_ratio_value = result.get("risk_ratio", None)
+        seizure_detected_value = result.get("seizure_detected", False)
         print(f"[DEBUG] main.py - risk_ratio 값: {risk_ratio_value} (타입: {type(risk_ratio_value)})")
         print(f"[DEBUG] main.py - risk_level 값: {result.get('risk_level', '')}")
+        print(f"[DEBUG] main.py - seizure_detected 값: {seizure_detected_value}")
 
         return AnalyzeResponse(
             risk_level=result.get("risk_level", ""),
