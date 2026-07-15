@@ -1,5 +1,5 @@
 # [SCHEDULE] A담당. F-10 기한 계산 (규칙 기반, LLM 미사용)
-# B의 get_guide()가 이 모듈을 import하므로 A가 Day 3 오전까지 먼저 완성해야 함
+# v2: 9단계 → 4-Phase 구조로 전환, stage_mapping 재작성
 
 from datetime import datetime, timedelta
 from typing import Dict, Optional
@@ -93,27 +93,51 @@ def get_current_stage_deadline(
     deadlines: Dict[str, str]
 ) -> Optional[str]:
     """
-    현재 단계에 해당하는 D-day 기한을 반환합니다.
+    현재 Phase에 해당하는 D-day 기한을 반환합니다 (4-Phase 구조).
 
     Args:
-        stage: 현재 계약 단계 (VALID_STAGES 중 하나)
+        stage: 현재 계약 Phase (VALID_STAGES 중 하나)
         deadlines: calculate_deadlines()의 반환값
 
     Returns:
-        해당 단계의 기한 문자열 또는 None
+        해당 Phase의 기한 문자열 또는 None
+
+    Notes:
+        - "체크리스트진행중" Phase는 5개 하위 체크항목(계약금송금, 잔금지급, 전입신고,
+          확정일자, 보증보험가입)을 모두 포함하며, 모든 관련 기한을 하나의 문자열로 반환
     """
-    # 단계별 매핑
+    # Phase별 매핑 (4-Phase 구조)
     stage_mapping = {
-        "집찾는중": None,
-        "계약서검토": None,
-        "계약취소": None,
-        "계약금송금완료": deadlines.get("보증보험가입"),
-        "잔금지급입주완료": deadlines.get("전입신고"),
-        "전입신고완료": deadlines.get("확정일자"),
-        "확정일자완료": None,
-        "보증보험가입완료": None,
-        "계약종료예정": deadlines.get("계약종료")
+        "등기부등본분석중": None,  # Phase 1: 분석만 수행, 기한 없음
+        "계약서검토중": None,       # Phase 2: 검토만 수행, 기한 없음
+        "리포트추출중": None,       # Phase 4: 리포트 생성, 기한 없음
+        "계약취소": None            # 전역 액션, 기한 없음
     }
+
+    # Phase 3 "체크리스트진행중" 특별 처리: 5개 하위 체크항목의 모든 기한을 통합 반환
+    if stage == "체크리스트진행중":
+        checklist_deadlines = []
+
+        # 1. 보증보험가입 (잔금 전까지)
+        if "보증보험가입" in deadlines:
+            checklist_deadlines.append(f"보증보험가입: {deadlines['보증보험가입']}")
+
+        # 2. 잔금지급 (계약서 명시일)
+        # calculate_deadlines()에는 없지만 필요시 추가 가능
+
+        # 3. 전입신고 (입주 후 14일 이내)
+        if "전입신고" in deadlines:
+            checklist_deadlines.append(f"전입신고: {deadlines['전입신고']}")
+
+        # 4. 확정일자 (전입신고와 같은 날 권장)
+        if "확정일자" in deadlines:
+            checklist_deadlines.append(f"확정일자: {deadlines['확정일자']}")
+
+        # 모든 체크리스트 기한을 하나의 문자열로 통합
+        if checklist_deadlines:
+            return "\n".join(checklist_deadlines)
+        else:
+            return "입주일과 잔금일을 입력하면 체크리스트 기한이 표시됩니다"
 
     return stage_mapping.get(stage)
 
@@ -141,20 +165,51 @@ def calculate_d_day(target_date_str: str) -> Optional[int]:
 
 def format_deadline_message(stage: str, deadlines: Dict[str, str]) -> str:
     """
-    현재 단계에 맞는 기한 안내 메시지를 생성합니다.
+    현재 Phase에 맞는 기한 안내 메시지를 생성합니다 (4-Phase 구조).
 
     Args:
-        stage: 현재 계약 단계
+        stage: 현재 계약 Phase
         deadlines: calculate_deadlines()의 반환값
 
     Returns:
         사용자에게 보여줄 기한 안내 메시지
+
+    Notes:
+        - "체크리스트진행중" Phase는 여러 체크항목의 기한을 모두 표시하며,
+          각 항목별로 D-day를 계산하여 함께 표시
     """
     deadline = get_current_stage_deadline(stage, deadlines)
 
     if not deadline:
         return ""
 
+    # "체크리스트진행중" Phase는 여러 줄의 기한 정보를 포함하므로 특별 처리
+    if stage == "체크리스트진행중" and "\n" in deadline:
+        deadline_lines = deadline.split("\n")
+        formatted_lines = ["📅 계약 진행 체크리스트 기한:"]
+
+        for line in deadline_lines:
+            # 각 줄 형식: "항목명: 2026-07-22 (설명)"
+            # ":" 뒤의 날짜 부분만 추출하여 D-day 계산
+            if ":" in line:
+                date_part = line.split(":", 1)[1].strip()  # "2026-07-22 (설명)"
+                d_day = calculate_d_day(date_part)
+            else:
+                d_day = calculate_d_day(line)
+
+            if d_day is not None:
+                if d_day > 0:
+                    formatted_lines.append(f"  • {line} (D-{d_day})")
+                elif d_day == 0:
+                    formatted_lines.append(f"  • {line} ⚠️ 오늘 마감!")
+                else:
+                    formatted_lines.append(f"  • {line} ⚠️ {abs(d_day)}일 지남")
+            else:
+                formatted_lines.append(f"  • {line}")
+
+        return "\n".join(formatted_lines)
+
+    # 단일 기한 정보 처리 (Phase 1, 2, 4 및 계약취소)
     d_day = calculate_d_day(deadline)
 
     if d_day is None:
