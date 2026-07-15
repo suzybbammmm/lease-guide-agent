@@ -1131,3 +1131,789 @@ html, body {
   flex: 1;
   min-width: 120px;
 }
+
+/* =========================================================
+   Step Wizard UI 스타일
+   ========================================================= */
+
+/* Progress Indicator */
+.progress-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 16px;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+
+.progress-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.4;
+  transition: opacity 0.3s ease;
+}
+
+.progress-step.active,
+.progress-step.completed {
+  opacity: 1;
+}
+
+.step-number {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--color-bg-soft);
+  border: 2px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  transition: all 0.3s ease;
+}
+
+.progress-step.active .step-number {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+  box-shadow: 0 0 0 4px var(--color-primary-light);
+}
+
+.progress-step.completed .step-number {
+  background: var(--color-ok);
+  border-color: var(--color-ok);
+  color: #fff;
+}
+
+.step-label {
+  font-size: 10px;
+  color: var(--color-text-muted);
+  text-align: center;
+  line-height: 1.2;
+  max-width: 70px;
+}
+
+.progress-step.active .step-label {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.progress-connector {
+  width: 24px;
+  height: 2px;
+  background: var(--color-border);
+  margin: 0 4px;
+}
+
+@media (max-width: 640px) {
+  .progress-indicator {
+    gap: 4px;
+    padding: 16px 8px;
+  }
+
+  .step-number {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .step-label {
+    font-size: 9px;
+    max-width: 50px;
+  }
+
+  .progress-connector {
+    width: 12px;
+  }
+}
+
+/* Wizard Step Container */
+.wizard-step-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.wizard-step-container.hidden {
+  display: none;
+}
+
+.wizard-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 16px 0;
+}
+
+.wizard-actions .primary-btn,
+.wizard-actions .secondary-btn {
+  flex: 1;
+  max-width: 240px;
+}
+
+.panel-description {
+  font-size: 14px;
+  color: var(--color-text-muted);
+  margin: -8px 0 16px 0;
+  line-height: 1.6;
+}
+
+/* =========================================================
+   Accordion 스타일
+   ========================================================= */
+
+.accordion-item {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-btn);
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.accordion-header {
+  width: 100%;
+  background: var(--color-bg-soft);
+  border: none;
+  padding: 12px 16px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+  transition: background 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.accordion-header:hover {
+  background: #EBEEF2;
+}
+
+.accordion-title {
+  flex: 1;
+}
+
+.accordion-content {
+  padding: 16px;
+  background: var(--color-bg);
+  border-top: 1px solid var(--color-border);
+}
+
+.accordion-content.hidden {
+  display: none;
+}
+
+/* =========================================================
+   위험도 Progress Bar
+   ========================================================= */
+
+.risk-progress-container {
+  margin-bottom: 12px;
+}
+
+.risk-progress-bar {
+  width: 100%;
+  height: 24px;
+  background: var(--color-bg-soft);
+  border-radius: 999px;
+  overflow: hidden;
+  position: relative;
+  border: 1px solid var(--color-border);
+}
+
+.risk-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #16A34A 0%, #FBBF24 50%, #EF4444 100%);
+  border-radius: 999px;
+  transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative;
+}
+
+.risk-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.risk-percentage {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.risk-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--color-bg-soft);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.risk-badge.safe {
+  background: #F0FDF4;
+  color: #16A34A;
+}
+
+.risk-badge.caution {
+  background: #FFFBEB;
+  color: #B45309;
+}
+
+.risk-badge.danger {
+  background: #FEF2F2;
+  color: #DC2626;
+}
+
+.risk-badge.critical {
+  background: #7F1D1D;
+  color: #fff;
+}
+
+/* =========================================================
+   OCR 입력 스타일 개선
+   ========================================================= */
+
+.ocr-field input[type="text"],
+.ocr-field input[type="number"],
+.ocr-field input[type="date"],
+.ocr-field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+  transition: all 0.2s ease;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
+}
+
+.ocr-field input:focus,
+.ocr-field textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-light), 0 1px 3px rgba(17, 24, 39, 0.1);
+}
+
+.ocr-field input:hover,
+.ocr-field textarea:hover {
+  border-color: #C7D2E8;
+}
+
+.ocr-field input::placeholder,
+.ocr-field textarea::placeholder {
+  color: #9CA3AF;
+  opacity: 1;
+}
+
+.ocr-field.needs-review input,
+.ocr-field.needs-review textarea {
+  background: #FFFBEB;
+  border-color: #FDE047;
+}
+
+/* =========================================================
+   Segment Button (있음/없음/미확인) 개선
+   ========================================================= */
+
+.risk-toggle-group {
+  display: inline-flex;
+  border: 2px solid var(--color-border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.05);
+}
+
+.risk-toggle-btn {
+  border: none;
+  background: #fff;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--color-text-muted);
+  transition: all 0.2s ease;
+  position: relative;
+}
+
+.risk-toggle-btn + .risk-toggle-btn {
+  border-left: 1px solid var(--color-border);
+}
+
+.risk-toggle-btn:hover {
+  background: var(--color-bg-soft);
+}
+
+.risk-toggle-btn[aria-pressed="true"] {
+  background: var(--color-primary);
+  color: #fff;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.risk-toggle-btn[data-choice="미확인"][aria-pressed="true"] {
+  background: #9CA3AF;
+}
+
+.risk-toggle-btn[data-choice="있음"][aria-pressed="true"] {
+  background: #DC2626;
+}
+
+.risk-toggle-btn[data-choice="없음"][aria-pressed="true"] {
+  background: #16A34A;
+}
+
+/* =========================================================
+   이미지 미리보기 Modal
+   ========================================================= */
+
+.image-preview-box {
+  width: 90vw;
+  max-width: 800px;
+  max-height: 90vh;
+  overflow: hidden;
+  padding: 20px;
+}
+
+.modal-close-btn {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  background: var(--color-bg-soft);
+  border: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--color-text-muted);
+  transition: all 0.2s ease;
+}
+
+.modal-close-btn:hover {
+  background: var(--color-danger-light);
+  color: var(--color-danger);
+}
+
+.modal-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0 0 16px 0;
+  padding-right: 40px;
+}
+
+.image-preview-container {
+  width: 100%;
+  max-height: calc(90vh - 120px);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-btn);
+  background: var(--color-bg-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.image-preview-container img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.15);
+}
+
+/* =========================================================
+   Completion Card
+   ========================================================= */
+
+.completion-card {
+  text-align: center;
+  padding: 48px 32px;
+}
+
+.completion-icon {
+  width: 80px;
+  height: 80px;
+  margin: 0 auto 24px auto;
+  background: var(--color-ok);
+  color: #fff;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 48px;
+  font-weight: 700;
+  box-shadow: 0 0 0 8px #F0FDF4;
+}
+
+.completion-card .panel-title {
+  font-size: 24px;
+  margin-bottom: 16px;
+  color: var(--color-text);
+}
+
+.completion-card .panel-description {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--color-text-muted);
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+/* =========================================================
+   반응형 추가 조정
+   ========================================================= */
+
+@media (max-width: 640px) {
+  .wizard-actions {
+    flex-direction: column;
+  }
+
+  .wizard-actions .primary-btn,
+  .wizard-actions .secondary-btn {
+    max-width: 100%;
+  }
+
+  .accordion-header {
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+
+  .accordion-content {
+    padding: 12px;
+  }
+
+  .completion-icon {
+    width: 64px;
+    height: 64px;
+    font-size: 36px;
+  }
+
+  .completion-card .panel-title {
+    font-size: 20px;
+  }
+}
+
+/* ============================================
+   용어사전 토글 스타일
+   ============================================ */
+
+/* 용어사전 용어 스타일 */
+.glossary-term {
+  color: #6B7280;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.glossary-term:hover {
+  color: #2563EB;
+  text-decoration-style: solid;
+}
+
+/* 용어 설명 토글 박스 */
+.glossary-tooltip {
+  display: block;
+  margin-top: 8px;
+  margin-bottom: 8px;
+  background: #FFFFFF;
+  border: 1px solid #D1D5DB;
+  border-radius: 8px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  max-width: 500px;
+  z-index: 1000;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.glossary-tooltip-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: #F3F4F6;
+  border-bottom: 1px solid #E5E7EB;
+  border-radius: 8px 8px 0 0;
+}
+
+.glossary-tooltip-header strong {
+  color: #1F2937;
+  font-size: 14px;
+}
+
+.glossary-tooltip-close {
+  background: transparent;
+  border: none;
+  font-size: 20px;
+  color: #6B7280;
+  cursor: pointer;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.glossary-tooltip-close:hover {
+  background: #E5E7EB;
+  color: #1F2937;
+}
+
+.glossary-tooltip-body {
+  padding: 12px 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #374151;
+}
+
+/* 요약 내용 영역 스타일 */
+.summary-content {
+  position: relative;
+}
+
+/* ==========================================================
+   위험도 분석 막대바 (3단계: 안전/주의/위험)
+   ========================================================== */
+
+/* 위험도 요약 (큰 숫자 + 배지) */
+.risk-summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.risk-percentage-large {
+  font-size: 48px;
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1;
+}
+
+/* 3단계 막대바 컨테이너 */
+.risk-bar-container {
+  margin: 24px 0;
+}
+
+.risk-bar-track {
+  position: relative;
+  display: flex;
+  height: 48px;
+  border-radius: 24px;
+  overflow: visible;
+  background: #F3F4F6;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.06);
+}
+
+/* 3개 구간 (안전/주의/위험) */
+.risk-bar-segment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  transition: all 0.3s ease;
+}
+
+/* 안전 구간 (0-30%) */
+.risk-bar-safe {
+  width: 30%;
+  background: linear-gradient(90deg, #10B981 0%, #34D399 100%);
+  border-radius: 24px 0 0 24px;
+}
+
+/* 주의 구간 (30-70%) */
+.risk-bar-caution {
+  width: 40%;
+  background: linear-gradient(90deg, #F59E0B 0%, #FBBF24 100%);
+}
+
+/* 위험 구간 (70-100%) */
+.risk-bar-danger {
+  width: 30%;
+  background: linear-gradient(90deg, #EF4444 0%, #DC2626 100%);
+  border-radius: 0 24px 24px 0;
+}
+
+/* 구간 레이블 */
+.risk-bar-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  letter-spacing: 0.5px;
+}
+
+/* 현재 위치 인디케이터 */
+.risk-bar-indicator {
+  position: absolute;
+  top: -8px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 12px solid transparent;
+  border-right: 12px solid transparent;
+  border-top: 14px solid var(--color-text);
+  transition: left 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 10;
+}
+
+.risk-bar-indicator::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 3px;
+  height: 48px;
+  background: var(--color-text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* 눈금 표시 */
+.risk-bar-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding: 0 4px;
+}
+
+.risk-bar-scale span {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+/* ==========================================================
+   F-2: 부동산 용어 사전 토글 기능
+   ========================================================== */
+
+/* 용어가 포함된 인라인 요소 */
+.glossary-term-inline {
+  position: relative;
+  display: inline;
+}
+
+/* 토글 버튼 (? 버튼) */
+.glossary-toggle-btn {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #FFFFFF;
+  background: #2563EB;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  vertical-align: middle;
+  line-height: 1;
+  transition: all 0.2s ease;
+}
+
+.glossary-toggle-btn:hover {
+  background: #1D4ED8;
+  transform: scale(1.1);
+}
+
+/* 설명 박스 */
+.glossary-explanation-box {
+  display: block;
+  margin: 8px 0;
+  padding: 0;
+  background: #F7F9FC;
+  border: 1px solid #D1D5DB;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  animation: slideDown 0.2s ease;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 설명 박스 헤더 */
+.glossary-box-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: #EFF4FF;
+  border-bottom: 1px solid #D1D5DB;
+  border-radius: 8px 8px 0 0;
+}
+
+.glossary-box-header strong {
+  font-size: 14px;
+  color: #1F2937;
+}
+
+/* 닫기 버튼 */
+.glossary-box-close {
+  padding: 4px 8px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #6B7280;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  line-height: 1;
+  transition: color 0.2s ease;
+}
+
+.glossary-box-close:hover {
+  color: #DC2626;
+}
+
+/* 설명 박스 본문 */
+.glossary-box-body {
+  padding: 12px 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #374151;
+}
+
+.glossary-box-body p {
+  margin: 0 0 8px 0;
+}
+
+.glossary-box-body p:last-child {
+  margin-bottom: 0;
+}
+
+.glossary-box-body strong {
+  color: #1F2937;
+  font-weight: 600;
+}

@@ -78,10 +78,251 @@
     <!-- ===================== 중앙: AI 챗봇 메인 영역 ===================== -->
     <main id="main-chat-area">
 
-      <!-- 스크롤 영역: 대화 내역 + 문서 업로드/분석 패널 + 예외 카드 -->
+      <!-- Progress Indicator -->
+      <div id="step-progress-indicator" class="progress-indicator">
+        <div class="progress-step active" data-step="1">
+          <div class="step-number">1</div>
+          <div class="step-label">등기부등본<br/>업로드</div>
+        </div>
+        <div class="progress-connector"></div>
+        <div class="progress-step" data-step="2">
+          <div class="step-number">2</div>
+          <div class="step-label">OCR<br/>검토</div>
+        </div>
+        <div class="progress-connector"></div>
+        <div class="progress-step" data-step="3">
+          <div class="step-number">3</div>
+          <div class="step-label">계약서<br/>업로드</div>
+        </div>
+        <div class="progress-connector"></div>
+        <div class="progress-step" data-step="4">
+          <div class="step-number">4</div>
+          <div class="step-label">계약<br/>검토</div>
+        </div>
+        <div class="progress-connector"></div>
+        <div class="progress-step" data-step="5">
+          <div class="step-number">5</div>
+          <div class="step-label">교차<br/>검증</div>
+        </div>
+        <div class="progress-connector"></div>
+        <div class="progress-step" data-step="6">
+          <div class="step-number">6</div>
+          <div class="step-label">완료</div>
+        </div>
+      </div>
+
+      <!-- 스크롤 영역: Step별 패널 -->
       <div id="chat-scroll-area">
 
-        <!-- 대화 내역 -->
+        <!-- Step 1: 등기부등본 업로드 -->
+        <section id="step-1-panel" class="wizard-step-container" data-wizard-step="1">
+          <div class="panel-card">
+            <h3 class="panel-title">Step 1: 등기부등본 업로드</h3>
+            <p class="panel-description">먼저 등기부등본 PDF 파일을 업로드해주세요. 자동으로 OCR 분석을 시작합니다.</p>
+
+            <div class="upload-field">
+              <label for="file-input-deed">PDF 파일 선택</label>
+              <input type="file" id="file-input-deed" accept="application/pdf" />
+              <p class="field-hint">PDF만 업로드 가능합니다 · 이미지 업로드는 추후 지원 예정</p>
+            </div>
+
+            <div class="upload-field">
+              <label for="input-market-price">사용자 입력 시세 <span class="required-mark">(필수)</span></label>
+              <div class="input-with-unit">
+                <input type="number" id="input-market-price" inputmode="numeric" min="0" step="1" placeholder="예: 500000000" />
+                <span class="field-unit">원</span>
+              </div>
+            </div>
+
+            <div class="upload-field">
+              <label for="input-prior-amount">선순위 금액 <span class="optional-mark">(선택)</span></label>
+              <div class="input-with-unit">
+                <input type="number" id="input-prior-amount" inputmode="numeric" min="0" step="1" placeholder="미입력 시 0으로 계산" />
+                <span class="field-unit">원</span>
+              </div>
+            </div>
+
+            <button type="button" class="primary-btn" id="doc-upload-submit-btn">업로드 및 분석 시작</button>
+          </div>
+        </section>
+
+        <!-- Step 2: OCR 결과 확인 및 수정 -->
+        <section id="step-2-panel" class="wizard-step-container hidden" data-wizard-step="2">
+
+          <!-- 위험도 분석 결과 -->
+          <div class="panel-card" id="risk-ratio-panel">
+            <h3 class="panel-title">위험도 분석</h3>
+            <div class="risk-ratio-result" data-mode="calculated">
+
+              <!-- 위험도 요약 -->
+              <div class="risk-summary">
+                <div class="risk-percentage-large" id="risk-percentage">0%</div>
+                <div class="risk-badge" id="risk-badge">계산 대기</div>
+              </div>
+
+              <!-- 3단계 막대바 -->
+              <div class="risk-bar-container">
+                <div class="risk-bar-track">
+                  <div class="risk-bar-segment risk-bar-safe">
+                    <span class="risk-bar-label">안전</span>
+                  </div>
+                  <div class="risk-bar-segment risk-bar-caution">
+                    <span class="risk-bar-label">주의</span>
+                  </div>
+                  <div class="risk-bar-segment risk-bar-danger">
+                    <span class="risk-bar-label">위험</span>
+                  </div>
+                  <div class="risk-bar-indicator" id="risk-bar-indicator" style="left: 0%;"></div>
+                </div>
+                <div class="risk-bar-scale">
+                  <span>0%</span>
+                  <span>30%</span>
+                  <span>70%</span>
+                  <span>100%</span>
+                </div>
+              </div>
+
+              <p class="risk-ratio-formula">(채권최고액 + 선순위 금액) ÷ 사용자 입력 시세 × 100</p>
+              <ul id="risk-items-list" class="checklist"></ul>
+            </div>
+          </div>
+
+          <!-- 등기부등본 OCR 결과 (Accordion) -->
+          <div class="panel-card">
+            <h3 class="panel-title">등기부등본 인식 결과</h3>
+            <p class="field-group-hint">
+              자동 인식 신뢰도가 낮은 항목은 <span class="legend-swatch needs-review-swatch"></span>노란색 배경으로 표시됩니다.
+              압류·근저당 등 위험 항목은 직접 확인해주세요.
+            </p>
+
+            <!-- Accordion: 표제부 -->
+            <div class="accordion-item">
+              <button type="button" class="accordion-header" data-accordion="registry-title">
+                <span class="accordion-title">▼ 표제부 (소재지, 면적 등)</span>
+              </button>
+              <div class="accordion-content" id="accordion-registry-title">
+                <div id="registry-field-group-title" class="ocr-field-group"></div>
+              </div>
+            </div>
+
+            <!-- Accordion: 갑구 -->
+            <div class="accordion-item">
+              <button type="button" class="accordion-header" data-accordion="registry-owner">
+                <span class="accordion-title">▼ 갑구 (소유자 정보)</span>
+              </button>
+              <div class="accordion-content hidden" id="accordion-registry-owner">
+                <div id="registry-field-group-owner" class="ocr-field-group"></div>
+              </div>
+            </div>
+
+            <!-- Accordion: 을구 -->
+            <div class="accordion-item">
+              <button type="button" class="accordion-header" data-accordion="registry-rights">
+                <span class="accordion-title">▼ 을구 (근저당권, 전세권 등)</span>
+              </button>
+              <div class="accordion-content hidden" id="accordion-registry-rights">
+                <div id="registry-field-group-rights" class="ocr-field-group"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 다음 단계 버튼 -->
+          <div class="wizard-actions">
+            <button type="button" class="secondary-btn" id="step-2-prev-btn">이전</button>
+            <button type="button" class="primary-btn" id="step-2-next-btn">다음 단계: 계약서 검토</button>
+          </div>
+        </section>
+
+        <!-- Step 3: 계약서 업로드 -->
+        <section id="step-3-panel" class="wizard-step-container hidden" data-wizard-step="3">
+          <div class="panel-card">
+            <h3 class="panel-title">Step 3: 임대차 계약서 업로드</h3>
+            <p class="panel-description">이제 임대차 계약서 PDF를 업로드해주세요. 특약사항 분석을 진행합니다.</p>
+
+            <div class="upload-field">
+              <label for="file-input-contract">계약서 PDF 파일 선택</label>
+              <input type="file" id="file-input-contract" accept="application/pdf" />
+              <p class="field-hint">표준계약서 양식을 권장합니다</p>
+            </div>
+
+            <button type="button" class="primary-btn" id="contract-upload-submit-btn">계약서 업로드 및 분석</button>
+          </div>
+
+          <div class="wizard-actions">
+            <button type="button" class="secondary-btn" id="step-3-prev-btn">이전</button>
+          </div>
+        </section>
+
+        <!-- Step 4: 계약서 검토 -->
+        <section id="step-4-panel" class="wizard-step-container hidden" data-wizard-step="4">
+
+          <!-- 계약서 요약 -->
+          <div class="panel-card">
+            <h3 class="panel-title">계약서 요약</h3>
+            <div id="contract-summary-content"></div>
+          </div>
+
+          <!-- 필수 기재사항 확인 -->
+          <div class="panel-card">
+            <h3 class="panel-title">필수 기재사항 확인</h3>
+            <ul id="required-fields-list" class="checklist">
+              <li class="check-ok">✔ 계약기간</li>
+              <li class="check-ok">✔ 주소</li>
+              <li class="check-ok">✔ 임대료</li>
+            </ul>
+          </div>
+
+          <!-- 특약사항 검토 (Accordion) -->
+          <div class="panel-card">
+            <h3 class="panel-title">특약사항 검토</h3>
+            <div id="special-terms-accordion" class="accordion-container">
+              <!-- JavaScript로 동적 생성 -->
+            </div>
+          </div>
+
+          <!-- 계약서 OCR 결과 -->
+          <div class="panel-card">
+            <h3 class="panel-title">계약서 인식 결과 (확인·수정 가능)</h3>
+            <p class="field-group-hint">
+              특히 금액·날짜·특약사항은 인식 오류가 잦습니다. 원문 이미지를 함께 확인해주세요.
+            </p>
+            <div id="contract-field-group" class="ocr-field-group"></div>
+          </div>
+
+          <div class="wizard-actions">
+            <button type="button" class="secondary-btn" id="step-4-prev-btn">이전</button>
+            <button type="button" class="primary-btn" id="step-4-next-btn">다음 단계: 교차검증</button>
+          </div>
+        </section>
+
+        <!-- Step 5: 교차검증 -->
+        <section id="step-5-panel" class="wizard-step-container hidden" data-wizard-step="5">
+          <div class="panel-card">
+            <h3 class="panel-title">소유자·임대인 교차검증</h3>
+            <p class="field-group-hint">등기부등본과 계약서에서 인식된 값을 비교합니다. 다르면 직접 선택하거나 새로 입력해주세요.</p>
+            <div id="cross-check-field-group" class="ocr-field-group"></div>
+            <button type="button" class="secondary-btn" id="cross-check-btn">다시 확인</button>
+          </div>
+
+          <div class="wizard-actions">
+            <button type="button" class="secondary-btn" id="step-5-prev-btn">이전</button>
+            <button type="button" class="primary-btn" id="step-5-next-btn">검토 완료</button>
+          </div>
+        </section>
+
+        <!-- Step 6: 완료 -->
+        <section id="step-6-panel" class="wizard-step-container hidden" data-wizard-step="6">
+          <div class="panel-card completion-card">
+            <div class="completion-icon">✓</div>
+            <h3 class="panel-title">등기부등본·계약서 검토 완료!</h3>
+            <p class="panel-description">
+              분석이 모두 완료되었습니다. 우측 일정 관리에서 계약 진행 상황을 관리할 수 있습니다.<br/>
+              궁금한 사항은 아래 채팅창에서 질문해주세요.
+            </p>
+          </div>
+        </section>
+
+        <!-- 대화 내역 (모든 Step에서 공통 표시) -->
         <div id="chat-history">
           <div class="chat-message assistant">
             <div class="chat-avatar">AI</div>
@@ -91,135 +332,21 @@
           </div>
         </div>
 
-        <!-- 문서 업로드 패널 -->
-        <section id="doc-upload-panel" class="panel-card" data-step-visible="2">
-          <h3 class="panel-title">등기부등본 업로드</h3>
-
-          <div class="upload-field">
-            <label for="file-input-deed">PDF 파일 선택</label>
-            <input type="file" id="file-input-deed" accept="application/pdf" />
-            <p class="field-hint">PDF만 업로드 가능합니다 · 이미지 업로드는 추후 지원 예정</p>
-          </div>
-
-          <div class="upload-field">
-            <label for="input-market-price">사용자 입력 시세 <span class="required-mark">(필수)</span></label>
-            <div class="input-with-unit">
-              <input type="number" id="input-market-price" inputmode="numeric" min="0" step="1" placeholder="예: 500000000" />
-              <span class="field-unit">원</span>
-            </div>
-          </div>
-
-          <div class="upload-field">
-            <label for="input-prior-amount">선순위 금액 <span class="optional-mark">(선택)</span></label>
-            <div class="input-with-unit">
-              <input type="number" id="input-prior-amount" inputmode="numeric" min="0" step="1" placeholder="미입력 시 0으로 계산" />
-              <span class="field-unit">원</span>
-            </div>
-          </div>
-
-          <button type="button" class="primary-btn" id="doc-upload-submit-btn">업로드 및 분석 시작</button>
-
-          <ul id="upload-status-list">
-            <li class="upload-status-item" data-doc="deed">
-              <span class="status-icon">○</span> 등기부등본 업로드
-            </li>
-            <li class="upload-status-item" data-doc="contract">
-              <span class="status-icon">○</span> 임대차계약서 업로드
-            </li>
-          </ul>
-        </section>
-
-        <!-- 계약서 검토 결과 요약 -->
-        <section id="contract-review-panel" class="panel-card hidden" data-step-visible="3">
-          <h3 class="panel-title">계약서 검토 결과</h3>
-          <ul class="checklist">
-            <li class="check-ok">✔ 계약기간</li>
-            <li class="check-ok">✔ 보증금</li>
-            <li class="check-ok">✔ 임대료</li>
-            <li class="check-ok">✔ 관리비</li>
-            <li class="check-warn">⚠ 원상복구 특약</li>
-            <li class="check-warn">⚠ 수선 책임</li>
-          </ul>
-        </section>
-
-        <!-- 계약서 자동인식 항목 -->
-        <section id="contract-fields-panel" class="panel-card hidden" data-step-visible="3">
-          <h3 class="panel-title">계약서 인식 결과 (확인·수정 가능)</h3>
-          <p class="field-group-hint">
-            특히 금액·날짜·특약사항 전문은 인식 오류가 잦은 항목이에요. 손글씨 특약란처럼 인식이 어려운 항목은
-            원문 이미지를 함께 보면서 직접 입력할 수 있게 해두었습니다.
-          </p>
-          <div id="contract-field-group" class="ocr-field-group"></div>
-        </section>
-
-        <!-- 소유자·임대인 교차검증 -->
-        <section id="cross-check-panel" class="panel-card hidden" data-step-visible="3" data-compare="owner_name,landlord_name">
-          <h3 class="panel-title">소유자·임대인 교차검증</h3>
-          <p class="field-group-hint">두 문서에서 인식된 값이 다르면 어떤 값을 사용할지 직접 선택하거나 새로 입력해주세요.</p>
-          <div id="cross-check-field-group" class="ocr-field-group"></div>
-        </section>
-
-        <!-- 필수 기재사항 확인 -->
-        <section id="required-fields-panel" class="panel-card hidden" data-step-visible="3">
-          <h3 class="panel-title">필수 기재사항 확인</h3>
-          <ul class="checklist">
-            <li class="check-ok">✔ 계약기간</li>
-            <li class="check-ok">✔ 주소</li>
-            <li class="check-ok">✔ 임대료</li>
-            <li class="field-missing">⚠ 보증금 누락</li>
-          </ul>
-        </section>
-
-        <!-- 특약 검토 -->
-        <section id="special-terms-panel" class="panel-card hidden" data-step-visible="3">
-          <h3 class="panel-title">특약 검토</h3>
-          <ul class="checklist">
-            <li class="term-risk">⚠ 원상복구 책임</li>
-            <li class="term-risk">⚠ 자연마모 책임</li>
-            <li class="check-ok">✔ 반려동물 허용</li>
-          </ul>
-        </section>
-
-        <!-- 위험 비율 계산 -->
-        <section id="risk-ratio-panel" class="panel-card hidden" data-step-visible="2">
-          <h3 class="panel-title">위험 비율 분석</h3>
-          <div class="risk-ratio-result" data-mode="calculated">
-            <p class="risk-ratio-formula">(채권최고액 + 선순위 금액) ÷ 사용자 입력 시세 × 100</p>
-            <p class="risk-ratio-value">위험 비율: <strong>-- %</strong></p>
-            <p class="risk-ratio-label">위험도: <span class="risk-badge">계산 대기</span></p>
-          </div>
-          <div class="risk-ratio-result hidden" data-mode="skipped">
-            <p>시세 정보가 없어 위험 비율은 계산하지 않았습니다.</p>
-            <p>근저당권 설정 여부: <strong>확인 필요</strong></p>
-          </div>
-        </section>
-
-        <!-- 등기부등본 자동인식 항목 -->
-        <section id="registry-fields-panel" class="panel-card hidden" data-step-visible="2">
-          <h3 class="panel-title">등기부등본 인식 결과 (확인·수정 가능)</h3>
-          <p class="field-group-hint">
-            자동 인식 신뢰도가 낮은 항목은 <span class="legend-swatch needs-review-swatch"></span>노란색 배경 +
-            "확인 필요" 배지로 표시돼요. 원본 이미지와 대조하며 값을 확인·수정해주세요.
-            압류·근저당 등 위험 항목은 직접 확인하기 전까지 기본값이 <strong>미확인</strong>으로 유지됩니다.
-          </p>
-          <div id="registry-field-group" class="ocr-field-group"></div>
-        </section>
-
         <!-- 예외 처리 카드 -->
         <section id="exception-cards" aria-label="예외 상황 안내">
-          <div class="exception-card hidden" data-type="single-doc" data-typical-step="3">
+          <div class="exception-card hidden" data-type="single-doc">
             <p>⚠ 등기부등본과 계약서를 모두 업로드해야 소유자·임대인 교차검증이 가능합니다.</p>
           </div>
-          <div class="exception-card hidden" data-type="low-confidence-ocr" data-typical-step="2">
+          <div class="exception-card hidden" data-type="low-confidence-ocr">
             <p>⚠ 일부 항목은 자동 인식이 어려워 확인이 필요합니다.</p>
           </div>
-          <div class="exception-card neutral hidden" data-type="no-special-terms" data-typical-step="3">
+          <div class="exception-card neutral hidden" data-type="no-special-terms">
             <p>이 계약서에는 별도의 특약사항이 기재되어 있지 않습니다.</p>
           </div>
-          <div class="exception-card caution hidden" data-type="insufficient-basis-term" data-typical-step="3">
+          <div class="exception-card caution hidden" data-type="insufficient-basis-term">
             <p>이 특약은 내용이 모호하여 위험도를 자동으로 판단하기 어렵습니다. 직접 확인이 필요합니다.</p>
           </div>
-          <div class="exception-card neutral hidden" data-type="lease-type-unknown" data-typical-step="2">
+          <div class="exception-card neutral hidden" data-type="lease-type-unknown">
             <p>전세인지 월세인지 확인이 필요합니다. 계약 유형을 알려주시겠어요?</p>
           </div>
           <div class="exception-card neutral hidden" data-type="out-of-scope-question">
@@ -342,6 +469,17 @@
       </p>
     </aside>
 
+  </div>
+
+  <!-- ===================== 모달: 원본 이미지 미리보기 ===================== -->
+  <div id="image-preview-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box image-preview-box">
+      <button type="button" class="modal-close-btn" id="image-preview-close-btn">×</button>
+      <h3 class="modal-title" id="image-preview-title">원본 이미지</h3>
+      <div class="image-preview-container">
+        <img id="image-preview-img" src="" alt="OCR 원본 이미지" />
+      </div>
+    </div>
   </div>
 
   <!-- ===================== 모달: 단계 완료 ===================== -->

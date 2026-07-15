@@ -1,11 +1,5 @@
-// [SCRIPT] C담당. 각 엔드포인트는 main.py(A)가 담당. 다른 파일 건드리지 않음.
-//
-// 참고: 원래 명세서는 탭(tab-chat 등) 구조를 가정했지만, 실제 index.html은
-// 탭이 아니라 "좌측 단계배너 + 중앙 챗봇 + 우측 일정배너" 구조라서
-// 이 파일은 실제 index.html의 id/class에 맞춰 작성했습니다. (사용자 확인 완료)
-//
-// 채팅 요청 JSON은 CLAUDE.md 통일 기준에 따라 { message } 로 보냅니다.
-// (명세서의 { question }이 아님 — A의 main.py TODO 모델도 message 필드로 정의돼 있음)
+// [SCRIPT] C담당. Step Wizard UI 개선
+// Step-by-Step 진행 방식으로 변경
 
 (function () {
   "use strict";
@@ -14,12 +8,175 @@
   // 공통 상수 / 상태
   // ============================================
 
-  // 세션 ID: 아직 세션 생성 API가 없어 A의 임시 모델 기본값과 동일하게 고정.
-  // 추후 세션 발급 엔드포인트가 생기면 이 값을 그 응답의 sessionId로 교체해야 함.
   const SESSION_ID = "default";
-
-  // 용어 설명 캐시 (같은 단어를 여러 번 요청하지 않도록)
   const glossaryCache = {};
+
+  // 현재 Wizard Step (1-6)
+  let currentWizardStep = 1;
+
+  // ============================================
+  // F-2: 용어사전 관련 함수들 (전역 스코프)
+  // ============================================
+
+  // 용어사전 로드 및 캐싱
+  async function loadGlossary() {
+    try {
+      const response = await fetch('/data/docs/glossary/real_estate_glossary.md');
+      if (!response.ok) {
+        console.warn('[용어사전] 파일 로드 실패:', response.status);
+        return;
+      }
+
+      const text = await response.text();
+      parseGlossary(text);
+      console.log('[용어사전] 로드 완료. 총', Object.keys(glossaryCache).length, '개 용어');
+    } catch (error) {
+      console.error('[용어사전] 로드 중 오류:', error);
+    }
+  }
+
+  // Markdown 파싱: "## 용어명" 단위로 분리하여 캐시에 저장
+  function parseGlossary(markdown) {
+    const sections = markdown.split(/^## /m).filter(s => s.trim());
+
+    sections.forEach(section => {
+      const lines = section.split('\n').filter(l => l.trim());
+      if (lines.length === 0) return;
+
+      const term = lines[0].trim();
+      const contentLines = lines.slice(1).filter(l => !l.startsWith('---'));
+
+      let definition = '';
+      let example = '';
+      let firstParagraph = true;
+
+      for (let i = 0; i < contentLines.length; i++) {
+        const line = contentLines[i].trim();
+        if (!line) continue;
+
+        if (firstParagraph) {
+          definition += (definition ? ' ' : '') + line;
+          if (i + 1 < contentLines.length && !contentLines[i + 1].trim()) {
+            firstParagraph = false;
+          }
+        } else {
+          example += (example ? ' ' : '') + line;
+        }
+      }
+
+      glossaryCache[term] = {
+        term: term,
+        definition: definition || '정의를 찾을 수 없습니다.',
+        example: example || ''
+      };
+    });
+  }
+
+  // 정규식 이스케이프 헬퍼
+  function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  // 텍스트에서 용어를 찾아 토글 버튼을 삽입
+  function highlightGlossaryTermsInText(text) {
+    if (Object.keys(glossaryCache).length === 0) {
+      return text;
+    }
+
+    const terms = Object.keys(glossaryCache).sort((a, b) => b.length - a.length);
+    let result = text;
+    const replacements = [];
+
+    terms.forEach(term => {
+      const regex = new RegExp(`(^|[\\s.,!?;:()\\[\\]{}'"「」『』《》〈〉])${escapeRegex(term)}(?=[\\s.,!?;:()\\[\\]{}'"「」『』《》〈〉]|$)`, 'g');
+      let match;
+
+      while ((match = regex.exec(text)) !== null) {
+        const startIdx = match.index + match[1].length;
+        const endIdx = startIdx + term.length;
+
+        const overlap = replacements.some(r =>
+          (startIdx >= r.startIdx && startIdx < r.endIdx) ||
+          (endIdx > r.startIdx && endIdx <= r.endIdx)
+        );
+
+        if (!overlap) {
+          const uniqueId = 'glossary-' + Math.random().toString(36).substr(2, 9);
+          const escapedTermForAttr = term.replace(/'/g, '&#39;').replace(/"/g, '&quot;');
+          const replacement = `<span class="glossary-term-inline" data-term="${escapedTermForAttr}" data-id="${uniqueId}">${term}<button class="glossary-toggle-btn" data-id="${uniqueId}" onclick="window.toggleGlossary('${uniqueId}', '${escapedTermForAttr}')">?</button></span>`;
+
+          replacements.push({
+            startIdx: startIdx,
+            endIdx: endIdx,
+            replacement: replacement,
+            term: term
+          });
+        }
+      }
+    });
+
+    replacements.sort((a, b) => b.startIdx - a.startIdx);
+    replacements.forEach(r => {
+      result = result.substring(0, r.startIdx) + r.replacement + result.substring(r.endIdx);
+    });
+
+    return result;
+  }
+
+  // 토글 버튼 클릭 핸들러 (전역 함수로 노출)
+  window.toggleGlossary = function(id, term) {
+    const termEl = document.querySelector(`[data-id="${id}"]`);
+    if (!termEl) return;
+
+    const existingBox = document.getElementById('glossary-box-' + id);
+    if (existingBox) {
+      existingBox.remove();
+      return;
+    }
+
+    const decodedTerm = term.replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+    const glossaryData = glossaryCache[decodedTerm];
+    if (!glossaryData) {
+      console.warn('[용어사전] 용어를 찾을 수 없습니다:', decodedTerm);
+      return;
+    }
+
+    const box = document.createElement('div');
+    box.id = 'glossary-box-' + id;
+    box.className = 'glossary-explanation-box';
+
+    const header = document.createElement('div');
+    header.className = 'glossary-box-header';
+
+    const title = document.createElement('strong');
+    title.textContent = glossaryData.term;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'glossary-box-close';
+    closeBtn.textContent = '×';
+    closeBtn.onclick = function() { box.remove(); };
+
+    header.appendChild(title);
+    header.appendChild(closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'glossary-box-body';
+
+    const defPara = document.createElement('p');
+    defPara.innerHTML = '<strong>쉬운 설명:</strong> ' + escapeHtml(glossaryData.definition);
+    body.appendChild(defPara);
+
+    if (glossaryData.example) {
+      const exPara = document.createElement('p');
+      exPara.innerHTML = '<strong>예시:</strong> ' + escapeHtml(glossaryData.example);
+      body.appendChild(exPara);
+    }
+
+    box.appendChild(header);
+    box.appendChild(body);
+
+    termEl.parentNode.insertBefore(box, termEl.nextSibling);
+  };
 
   // ============================================
   // 공통 유틸
@@ -54,7 +211,13 @@
 
     const bubble = document.createElement("div");
     bubble.className = "chat-bubble";
-    bubble.innerHTML = html;
+
+    // F-2: assistant 응답일 때 용어사전 하이라이팅 적용
+    if (role === "assistant") {
+      bubble.innerHTML = highlightGlossaryTermsInText(html);
+    } else {
+      bubble.innerHTML = html;
+    }
 
     wrap.appendChild(avatar);
     wrap.appendChild(bubble);
@@ -87,7 +250,7 @@
     }
 
     const formData = new FormData();
-    formData.append("file", file);
+    formData.append("registry_file", file);  // main.py가 기대하는 필드명으로 수정
     formData.append("market_price", marketPrice);
     // 선순위 금액은 선택 입력 (미입력 시 0으로 계산 - main.py 기본값과 동일)
     formData.append("senior_claim_amount", priorAmountInput && priorAmountInput.value ? priorAmountInput.value : "0");
@@ -101,7 +264,16 @@
         throw new Error(err.detail || "분석 요청이 실패했습니다.");
       }
       const data = await res.json();
+
+      // 백엔드 응답 전체 로깅 (디버깅용)
+      console.log('=== /analyze 응답 데이터 ===');
+      console.log(JSON.stringify(data, null, 2));
+      console.log('===========================');
+
       renderAnalyzeResult(data);
+
+      // Step 2로 자동 이동
+      goToStep(2);
     } catch (e) {
       appendChatBubble("assistant", "죄송해요, 분석 중 오류가 발생했어요: " + e.message);
     } finally {
@@ -111,8 +283,14 @@
 
   // 분석 결과를 화면 각 패널에 반영합니다.
   function renderAnalyzeResult(data) {
-    // 1) 위험도 배지 색상 (#risk-ratio-panel .risk-badge)
+    console.log("=== renderAnalyzeResult 호출됨 ===");
+    console.log("전체 데이터:", data);
+    console.log("risk_level:", data.risk_level);
+    console.log("risk_ratio:", data.risk_ratio);
+
+    // 1) 위험도 배지 색상 및 비율 표시
     renderRiskBadge(data.risk_level);
+    renderRiskRatio(data.risk_ratio);
 
     // 2) 위험 항목 목록 (risk_items)
     renderRiskItems(data.risk_items);
@@ -131,6 +309,19 @@
     // 6) 특약 위험 하이라이트 (F-5) - 백엔드 그래프가 아직 완성 전이라 없을 수 있음
     renderClauseRisks(data.clause_risks);
 
+    // 7) 등기부등본 요약 렌더링 (LLM으로 정리된 내용)
+    if (data.registry_summary) {
+      renderRegistrySummary(data.registry_summary);
+    } else if (data.registry_ocr_data) {
+      // 요약이 없으면 원문 표시 (폴백)
+      renderRegistryOcrData(data.registry_ocr_data);
+    }
+
+    // 8) 계약서 OCR 원시 데이터 렌더링
+    if (data.contract_ocr_data) {
+      renderContractOcrData(data.contract_ocr_data);
+    }
+
     // 관련 패널들을 보이게 전환
     ["#required-fields-panel", "#special-terms-panel", "#risk-ratio-panel"].forEach((sel) => {
       const el = $(sel);
@@ -138,32 +329,69 @@
     });
   }
 
-  // risk_level("높음"/"중간"/"낮음" 또는 "high"/"medium"/"low" 모두 대응)에 따라
+  // risk_level("위험"/"주의"/"안전" 또는 "높음"/"중간"/"낮음" 또는 "high"/"medium"/"low" 모두 대응)에 따라
   // #risk-ratio-panel 안의 .risk-badge 색상을 바꿉니다.
   function renderRiskBadge(riskLevel) {
-    const badge = $(".risk-ratio-panel .risk-badge") || $("#risk-ratio-panel .risk-badge");
+    const badge = $("#risk-badge");
     if (!badge || !riskLevel) return;
 
     const normalized = String(riskLevel).trim();
-    const isHigh = ["높음", "high", "고위험"].includes(normalized);
-    const isMid = ["중간", "medium", "보통"].includes(normalized);
-    const isLow = ["낮음", "low", "저위험"].includes(normalized);
+    const isHigh = ["위험", "높음", "high", "고위험"].includes(normalized);
+    const isMid = ["주의", "중간", "medium", "보통"].includes(normalized);
+    const isLow = ["안전", "낮음", "low", "저위험"].includes(normalized);
 
     badge.textContent = riskLevel;
 
     if (isHigh) {
       badge.style.background = "#FEF2F2";
-      badge.style.color = "#DC2626"; // 높음 = 빨강
+      badge.style.color = "#DC2626"; // 위험 = 빨강
     } else if (isMid) {
       badge.style.background = "#FFFBEB";
-      badge.style.color = "#B45309"; // 중간 = 노랑
+      badge.style.color = "#B45309"; // 주의 = 노랑/오렌지
     } else if (isLow) {
       badge.style.background = "#F0FDF4";
-      badge.style.color = "#16A34A"; // 낮음 = 초록
+      badge.style.color = "#16A34A"; // 안전 = 초록
     } else {
       // "분석중" 등 그 외 상태값은 기본 톤 유지
-      badge.style.background = "";
-      badge.style.color = "";
+      badge.style.background = "#F3F4F6";
+      badge.style.color = "#6B7280";
+    }
+  }
+
+  // 위험 비율을 화면에 표시하고 막대바 인디케이터를 업데이트합니다.
+  function renderRiskRatio(riskRatio) {
+    const percentageEl = $("#risk-percentage");
+    const indicator = $("#risk-bar-indicator");
+
+    if (!percentageEl) {
+      console.warn("risk-percentage 요소를 찾을 수 없습니다.");
+      return;
+    }
+
+    // 디버깅: riskRatio 값 확인
+    console.log("renderRiskRatio 호출됨:", riskRatio, "타입:", typeof riskRatio);
+
+    // riskRatio가 null이거나 undefined면 0으로 처리
+    let ratio = 0;
+    if (riskRatio !== null && riskRatio !== undefined) {
+      ratio = Number(riskRatio);
+      if (isNaN(ratio)) {
+        console.error("riskRatio가 숫자가 아닙니다:", riskRatio);
+        ratio = 0;
+      }
+    }
+
+    // "0,0%" 문제 해결: 명시적으로 소수점 1자리로 포맷
+    const displayText = ratio.toFixed(1) + "%";
+    console.log("표시할 텍스트:", displayText);
+
+    percentageEl.textContent = displayText;
+
+    // 막대바 인디케이터 위치 업데이트 (0-100% 범위)
+    if (indicator) {
+      const indicatorPosition = Math.min(Math.max(ratio, 0), 100);
+      indicator.style.left = indicatorPosition + "%";
+      console.log("인디케이터 위치 설정:", indicatorPosition + "%");
     }
   }
 
@@ -262,8 +490,6 @@
 
   // clause_risks -> 특약 위험 카드 (F-5). 밑줄 + 이유 + 수정 제안 문구
   function renderClauseRisks(clauseRisks) {
-    if (!Array.isArray(clauseRisks) || clauseRisks.length === 0) return;
-
     const panel = $("#special-terms-panel");
     if (!panel) return;
 
@@ -275,11 +501,53 @@
     }
     container.innerHTML = "";
 
+    // 특약이 없거나 비어있는 경우
+    if (!Array.isArray(clauseRisks) || clauseRisks.length === 0) {
+      const safeCard = document.createElement("div");
+      safeCard.className = "term-safe";
+      safeCard.style.background = "#F0FDF4";
+      safeCard.style.border = "1px solid #16A34A";
+      safeCard.style.borderRadius = "8px";
+      safeCard.style.padding = "16px";
+      safeCard.style.marginTop = "12px";
+      safeCard.innerHTML = `
+        <p style="color: #16A34A; font-weight: 600; margin: 0 0 8px 0;">✓ 특약사항 없음</p>
+        <p style="color: #15803D; margin: 0; font-size: 14px;">특약 사항이 없고 표준 조건대로 적용되는 안전한 계약입니다.</p>
+      `;
+      container.appendChild(safeCard);
+      return;
+    }
+
+    // 특약이 있지만 위험 조항이 없는 경우 체크
+    const hasRisk = clauseRisks.some(risk => {
+      if (typeof risk === "string") return risk.length > 0;
+      return risk.clause && risk.clause.length > 0;
+    });
+
+    if (!hasRisk) {
+      const safeCard = document.createElement("div");
+      safeCard.className = "term-safe";
+      safeCard.style.background = "#F0FDF4";
+      safeCard.style.border = "1px solid #16A34A";
+      safeCard.style.borderRadius = "8px";
+      safeCard.style.padding = "16px";
+      safeCard.style.marginTop = "12px";
+      safeCard.innerHTML = `
+        <p style="color: #16A34A; font-weight: 600; margin: 0 0 8px 0;">✓ 위험한 특약 없음</p>
+        <p style="color: #15803D; margin: 0; font-size: 14px;">특약 사항을 검토한 결과 세입자에게 불리한 조항이 없는 안전한 계약입니다.</p>
+      `;
+      container.appendChild(safeCard);
+      return;
+    }
+
+    // 위험 조항이 있는 경우 기존 로직
     clauseRisks.forEach((risk) => {
       // 문자열만 오는 경우 / { clause, reason, suggestion } 객체로 오는 경우 모두 대응
       const clauseText = typeof risk === "string" ? risk : risk.clause || "";
       const reason = typeof risk === "string" ? "" : risk.reason || "";
       const suggestion = typeof risk === "string" ? "" : risk.suggestion || "";
+
+      if (!clauseText) return; // 빈 조항은 건너뛰기
 
       const card = document.createElement("div");
       card.className = "term-risk";
@@ -301,6 +569,275 @@
 
       container.appendChild(card);
     });
+  }
+
+  // ============================================
+  // OCR 원시 데이터 렌더링
+  // ============================================
+
+  // 등기부등본 LLM 요약 렌더링 (간결한 버전)
+  function renderRegistrySummary(summary) {
+    console.log('등기부등본 요약:', summary);
+
+    // 용어사전 정보를 전역으로 저장 (클릭 이벤트에서 사용)
+    const glossaryMap = {};
+    if (summary.glossary_terms) {
+      summary.glossary_terms.forEach(item => {
+        glossaryMap[item.term] = item.definition;
+      });
+    }
+
+    // 표제부 섹션
+    const titleSection = document.getElementById('registry-field-group-title');
+    if (titleSection && summary.title_summary) {
+      const highlightedTitle = highlightGlossaryTerms(summary.title_summary, glossaryMap);
+      titleSection.innerHTML = `
+        <div class="ocr-field">
+          <div class="ocr-field-head">
+            <span class="ocr-field-label">표제부 (건물의 표시)</span>
+          </div>
+          <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+            ${highlightedTitle}
+          </div>
+        </div>
+      `;
+    }
+
+    // 갑구 섹션
+    const ownerSection = document.getElementById('registry-field-group-owner');
+    if (ownerSection && summary.gap_summary) {
+      const highlightedGap = highlightGlossaryTerms(summary.gap_summary, glossaryMap);
+      ownerSection.innerHTML = `
+        <div class="ocr-field">
+          <div class="ocr-field-head">
+            <span class="ocr-field-label">갑구 (소유권에 관한 사항)</span>
+          </div>
+          <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+            ${highlightedGap}
+          </div>
+        </div>
+      `;
+    }
+
+    // 을구 섹션
+    const mortgageSection = document.getElementById('registry-field-group-rights');
+    if (mortgageSection && summary.eul_summary) {
+      const highlightedEul = highlightGlossaryTerms(summary.eul_summary, glossaryMap);
+      mortgageSection.innerHTML = `
+        <div class="ocr-field">
+          <div class="ocr-field-head">
+            <span class="ocr-field-label">을구 (소유권 이외의 권리에 관한 사항)</span>
+          </div>
+          <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+            ${highlightedEul}
+          </div>
+        </div>
+      `;
+    }
+
+    // 용어 클릭 이벤트 등록
+    attachGlossaryClickEvents();
+  }
+
+  // 용어사전 용어를 하이라이트하는 함수
+  function highlightGlossaryTerms(text, glossaryMap) {
+    if (!glossaryMap || Object.keys(glossaryMap).length === 0) {
+      return escapeHtml(text);
+    }
+
+    // 용어를 길이 내림차순으로 정렬 (긴 용어가 먼저 매칭되도록)
+    const terms = Object.keys(glossaryMap).sort((a, b) => b.length - a.length);
+
+    let result = escapeHtml(text);
+
+    terms.forEach(term => {
+      const escapedTerm = escapeHtml(term);
+      const regex = new RegExp(escapedTerm, 'g');
+
+      result = result.replace(regex, (match) => {
+        return `<span class="glossary-term" data-term="${escapeHtml(term)}" data-definition="${escapeHtml(glossaryMap[term])}">${match}</span>`;
+      });
+    });
+
+    return result;
+  }
+
+  // 용어 클릭 이벤트 등록
+  function attachGlossaryClickEvents() {
+    document.querySelectorAll('.glossary-term').forEach(termEl => {
+      termEl.addEventListener('click', function(e) {
+        e.stopPropagation();
+
+        const term = this.dataset.term;
+        const definition = this.dataset.definition;
+
+        // 기존 토글 박스가 있으면 제거
+        const existingTooltip = document.querySelector('.glossary-tooltip');
+        if (existingTooltip && existingTooltip.dataset.term === term) {
+          existingTooltip.remove();
+          return;
+        }
+
+        // 모든 토글 박스 제거
+        document.querySelectorAll('.glossary-tooltip').forEach(el => el.remove());
+
+        // 새 토글 박스 생성
+        const tooltip = document.createElement('div');
+        tooltip.className = 'glossary-tooltip';
+        tooltip.dataset.term = term;
+        tooltip.innerHTML = `
+          <div class="glossary-tooltip-header">
+            <strong>${escapeHtml(term)}</strong>
+            <button class="glossary-tooltip-close" onclick="this.parentElement.parentElement.remove()">×</button>
+          </div>
+          <div class="glossary-tooltip-body">
+            ${escapeHtml(definition)}
+          </div>
+        `;
+
+        // 용어 바로 아래에 삽입
+        this.parentNode.insertBefore(tooltip, this.nextSibling);
+      });
+    });
+
+    // 문서 클릭 시 모든 토글 닫기
+    document.addEventListener('click', function(e) {
+      if (!e.target.closest('.glossary-term') && !e.target.closest('.glossary-tooltip')) {
+        document.querySelectorAll('.glossary-tooltip').forEach(el => el.remove());
+      }
+    });
+  }
+
+  // 등기부등본 OCR 원문 렌더링 (폴백용)
+  function renderRegistryOcrData(ocrData) {
+    console.log('등기부등본 OCR 데이터:', ocrData);
+
+    if (!ocrData || !ocrData.full_text) {
+      console.warn('OCR 데이터가 없습니다.');
+      return;
+    }
+
+    // 전체 텍스트를 표제부/갑구/을구로 파싱
+    const sections = parseRegistrySections(ocrData.full_text);
+
+    // 표제부 섹션
+    const titleSection = document.getElementById('registry-field-group-title');
+    if (titleSection) {
+      if (sections.title) {
+        titleSection.innerHTML = `
+          <div class="ocr-field">
+            <div class="ocr-field-head">
+              <span class="ocr-field-label">표제부 (건물의 표시)</span>
+            </div>
+            <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
+              ${escapeHtml(sections.title)}
+            </div>
+          </div>
+        `;
+      } else {
+        titleSection.innerHTML = '<p class="field-hint">표제부 정보를 찾을 수 없습니다.</p>';
+      }
+    }
+
+    // 갑구 섹션 (소유권에 관한 사항)
+    const ownerSection = document.getElementById('registry-field-group-owner');
+    if (ownerSection) {
+      if (sections.gap) {
+        ownerSection.innerHTML = `
+          <div class="ocr-field">
+            <div class="ocr-field-head">
+              <span class="ocr-field-label">갑구 (소유권에 관한 사항)</span>
+            </div>
+            <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
+              ${escapeHtml(sections.gap)}
+            </div>
+          </div>
+        `;
+      } else {
+        ownerSection.innerHTML = '<p class="field-hint">갑구 정보를 찾을 수 없습니다.</p>';
+      }
+    }
+
+    // 을구 섹션 (소유권 이외의 권리에 관한 사항)
+    const mortgageSection = document.getElementById('registry-field-group-rights');
+    if (mortgageSection) {
+      if (sections.eul) {
+        mortgageSection.innerHTML = `
+          <div class="ocr-field">
+            <div class="ocr-field-head">
+              <span class="ocr-field-label">을구 (소유권 이외의 권리에 관한 사항)</span>
+            </div>
+            <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
+              ${escapeHtml(sections.eul)}
+            </div>
+          </div>
+        `;
+      } else {
+        mortgageSection.innerHTML = '<p class="field-hint">을구 정보를 찾을 수 없습니다. (근저당권이 없을 수 있습니다)</p>';
+      }
+    }
+  }
+
+  // 등기부등본 텍스트를 표제부/갑구/을구로 파싱
+  function parseRegistrySections(fullText) {
+    const sections = {
+      title: '',
+      gap: '',
+      eul: ''
+    };
+
+    // 구분 키워드 패턴
+    const titlePattern = /【\s*표\s*제\s*부\s*】|표\s*제\s*부/i;
+    const gapPattern = /【\s*갑\s*구\s*】|갑\s*구/i;
+    const eulPattern = /【\s*을\s*구\s*】|을\s*구/i;
+
+    // 각 섹션의 시작 위치 찾기
+    const titleMatch = fullText.match(titlePattern);
+    const gapMatch = fullText.match(gapPattern);
+    const eulMatch = fullText.match(eulPattern);
+
+    const titleIndex = titleMatch ? titleMatch.index : -1;
+    const gapIndex = gapMatch ? gapMatch.index : -1;
+    const eulIndex = eulMatch ? eulMatch.index : -1;
+
+    console.log('섹션 인덱스:', { titleIndex, gapIndex, eulIndex });
+
+    // 표제부 추출
+    if (titleIndex !== -1) {
+      const endIndex = gapIndex !== -1 ? gapIndex : (eulIndex !== -1 ? eulIndex : fullText.length);
+      sections.title = fullText.substring(titleIndex, endIndex).trim();
+    }
+
+    // 갑구 추출
+    if (gapIndex !== -1) {
+      const endIndex = eulIndex !== -1 ? eulIndex : fullText.length;
+      sections.gap = fullText.substring(gapIndex, endIndex).trim();
+    }
+
+    // 을구 추출
+    if (eulIndex !== -1) {
+      sections.eul = fullText.substring(eulIndex).trim();
+    }
+
+    return sections;
+  }
+
+  function renderContractOcrData(ocrData) {
+    console.log('계약서 OCR 데이터:', ocrData);
+
+    const contractSection = document.getElementById('contract-field-group');
+    if (contractSection && ocrData.full_text) {
+      contractSection.innerHTML = `
+        <div class="ocr-field">
+          <div class="ocr-field-head">
+            <span class="ocr-field-label">계약서 전체 텍스트</span>
+          </div>
+          <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
+            ${escapeHtml(ocrData.full_text)}
+          </div>
+        </div>
+      `;
+    }
   }
 
   // ============================================
@@ -611,6 +1148,148 @@
   }
 
   // ============================================
+  // 금액 포맷 (콤마 추가)
+  // ============================================
+
+  function formatNumber(num) {
+    if (num === null || num === undefined || num === '') return '0';
+    const number = typeof num === 'string' ? parseFloat(num.replace(/,/g, '')) : num;
+    if (isNaN(number)) return '0';
+    return number.toLocaleString('ko-KR');
+  }
+
+  // 전역에서 사용 가능하도록 window에 추가
+  window.formatNumber = formatNumber;
+
+  // ============================================
+  // Step Wizard 관리 함수
+  // ============================================
+
+  function goToStep(stepNumber) {
+    // 모든 Step 숨기기
+    document.querySelectorAll('.wizard-step-container').forEach(el => {
+      el.classList.add('hidden');
+    });
+
+    // 현재 Step만 표시
+    const currentStepEl = document.querySelector(`[data-wizard-step="${stepNumber}"]`);
+    if (currentStepEl) {
+      currentStepEl.classList.remove('hidden');
+    }
+
+    // Progress Indicator 업데이트
+    updateProgressIndicator(stepNumber);
+
+    // 스크롤 최상단으로
+    const scrollArea = document.getElementById('chat-scroll-area');
+    if (scrollArea) scrollArea.scrollTop = 0;
+  }
+
+  function updateProgressIndicator(stepNumber) {
+    document.querySelectorAll('.progress-step').forEach(el => {
+      const step = parseInt(el.dataset.step);
+      el.classList.remove('active', 'completed');
+
+      if (step < stepNumber) {
+        el.classList.add('completed');
+      } else if (step === stepNumber) {
+        el.classList.add('active');
+      }
+    });
+  }
+
+  function initAccordions() {
+    document.querySelectorAll('.accordion-header').forEach(btn => {
+      btn.addEventListener('click', function() {
+        const accordionId = this.dataset.accordion;
+        const content = document.getElementById('accordion-' + accordionId);
+
+        if (content) {
+          content.classList.toggle('hidden');
+
+          // 화살표 방향 변경
+          const title = this.querySelector('.accordion-title');
+          if (title) {
+            const icon = content.classList.contains('hidden') ? '▼' : '▶';
+            title.textContent = title.textContent.replace(/^[▼▶]\s*/, icon + ' ');
+          }
+        }
+      });
+    });
+  }
+
+  function initWizardActions() {
+    // Step 2 버튼
+    const step2Next = document.getElementById('step-2-next-btn');
+    const step2Prev = document.getElementById('step-2-prev-btn');
+    if (step2Next) step2Next.addEventListener('click', () => goToStep(3));
+    if (step2Prev) step2Prev.addEventListener('click', () => goToStep(1));
+
+    // Step 3 버튼
+    const step3Prev = document.getElementById('step-3-prev-btn');
+    if (step3Prev) step3Prev.addEventListener('click', () => goToStep(2));
+
+    // Step 4 버튼
+    const step4Next = document.getElementById('step-4-next-btn');
+    const step4Prev = document.getElementById('step-4-prev-btn');
+    if (step4Next) step4Next.addEventListener('click', () => goToStep(5));
+    if (step4Prev) step4Prev.addEventListener('click', () => goToStep(3));
+
+    // Step 5 버튼
+    const step5Next = document.getElementById('step-5-next-btn');
+    const step5Prev = document.getElementById('step-5-prev-btn');
+    if (step5Next) step5Next.addEventListener('click', () => goToStep(6));
+    if (step5Prev) step5Prev.addEventListener('click', () => goToStep(4));
+
+    // 계약서 업로드 버튼
+    const contractUploadBtn = document.getElementById('contract-upload-submit-btn');
+    if (contractUploadBtn) contractUploadBtn.addEventListener('click', uploadAndAnalyzeContract);
+  }
+
+  async function uploadAndAnalyzeContract() {
+    const fileInput = document.getElementById('file-input-contract');
+    const file = fileInput && fileInput.files[0];
+
+    if (!file) {
+      alert('계약서 PDF 파일을 선택해 주세요.');
+      return;
+    }
+
+    setLoading(true, '계약서 분석 중입니다.');
+
+    try {
+      const formData = new FormData();
+      formData.append('contract_file', file);
+      formData.append('market_price', document.getElementById('input-market-price')?.value || '0');
+      formData.append('senior_claim_amount', document.getElementById('input-prior-amount')?.value || '0');
+
+      const res = await fetch('/analyze', { method: 'POST', body: formData });
+      if (!res.ok) throw new Error('계약서 분석 실패');
+
+      const data = await res.json();
+      renderContractAnalysis(data);
+      goToStep(4);
+    } catch (e) {
+      alert('계약서 분석 중 오류가 발생했습니다: ' + e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function renderContractAnalysis(data) {
+    // 계약서 요약
+    const summaryEl = document.getElementById('contract-summary-content');
+    if (summaryEl && data.contract_summary) {
+      summaryEl.innerHTML = '<p>' + escapeHtml(data.contract_summary) + '</p>';
+    }
+
+    // 필수 기재사항
+    if (data.missing_fields) {
+      renderMissingFields(data.missing_fields);
+    }
+  }
+
+  // ============================================
   // 초기화
   // ============================================
 
@@ -622,11 +1301,18 @@
     initCancelFlow();
     initChat();
 
+    // Step Wizard 초기화 (버튼 이벤트 등록)
+    initWizardActions();
+    initAccordions();
+
+    // 용어사전 로드 (F-2)
+    loadGlossary();
+
     // 페이지 진입 시 일정 카드 최초 1회 로드 (엔드포인트 미구현 시 조용히 무시)
     refreshDeadlines();
 
-    // 초기 단계 표시 설정
-    applyStepVisibility(window.currentActiveStep || 2);
+    // 초기 단계로 이동
+    goToStep(1);
   });
 })();
 
@@ -763,9 +1449,7 @@ const CONTRACT_FIELD_DEFS = [
   { id: "ct_rent", label: "월세/차임", source: "본문 OCR", inputType: "number-unit", unit: "원", trigger: "동일" },
   { id: "ct_period", label: "계약기간(시작/종료)", source: "본문 OCR", inputType: "date-range", trigger: "연도 2자리 표기 등" },
   { id: "ct_balance_date", label: "잔금 지급일", source: "본문 OCR", inputType: "date", trigger: "표 형태 셀 인식 오류" },
-  { id: "ct_special_terms", label: "특약사항 전문", source: "본문 OCR", inputType: "multiline-with-image", trigger: "줄바꿈·표 구조 깨짐 최다 발생" },
-  { id: "ct_agent", label: "중개사 성명/등록번호", source: "하단 OCR", inputType: "text-multi", subLabels: ["성명", "등록번호"], trigger: "도장·서명 겹침으로 인식 실패" },
-  { id: "ct_disclosure_attached", label: "중개대상물확인설명서 첨부 여부", source: "첨부파일 존재 체크", inputType: "checkbox", trigger: "자동 판별 불가, 원천적으로 수동 확인 권장" },
+  { id: "ct_special_terms", label: "특약사항 전문", source: "본문 OCR", inputType: "multiline-with-image", trigger: "줄바꿈·표 구조 깨짐 최다 발생" }
 ];
 
 // 교차검증 항목
@@ -813,14 +1497,7 @@ function inputChangeHandler(el, fieldId, label) {
   });
 }
 
-function cropViewHtml(fieldId, cropImageUrl) {
-  const imgHtml = cropImageUrl
-    ? `<img src="${escapeHtmlForOcr(cropImageUrl)}" alt="원본 이미지" style="max-width:100%;border-radius:4px;" />`
-    : "원본 스캔본에서 이 항목이 인식된 위치의 이미지가 여기 표시됩니다.";
-  return `
-    <button type="button" class="ocr-crop-toggle" onclick="this.nextElementSibling.classList.toggle('hidden')">원본 이미지 대조 보기</button>
-    <div class="ocr-crop-placeholder hidden" id="crop-${fieldId}">${imgHtml}</div>`;
-}
+// 원본 이미지 대조 기능 삭제됨
 
 function renderFieldRow(def, value) {
   value = value || {};
@@ -836,8 +1513,10 @@ function renderFieldRow(def, value) {
       inputHtml = `<input type="text" value="${escapeHtmlForOcr(value.text)}" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}" />`;
       break;
     case "number-unit":
+      const displayValue = def.unit === "원" ? formatNumber(value.text) : escapeHtmlForOcr(value.text);
       inputHtml = `<div class="input-with-unit">
-        <input type="number" step="${def.step || 1}" min="0" value="${escapeHtmlForOcr(value.text)}" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}" />
+        <input type="text" ${def.unit !== "원" ? `step="${def.step || 1}"` : ''} value="${displayValue}" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}"
+          ${def.unit === "원" ? `onkeyup="this.value = formatNumber(this.value.replace(/,/g, ''))"` : ''} />
         <span class="field-unit">${def.unit}</span>
       </div>`;
       break;
@@ -864,8 +1543,7 @@ function renderFieldRow(def, value) {
       break;
     case "multiline-with-image":
       inputHtml = `
-        <textarea rows="4" style="width:100%;resize:vertical;" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}">${escapeHtmlForOcr(value.text)}</textarea>
-        ${cropViewHtml(def.id, value.cropImageUrl)}`;
+        <textarea rows="4" style="width:100%;resize:vertical;" data-ocr-value="${escapeHtmlForOcr(value.text)}" id="f_${def.id}">${escapeHtmlForOcr(value.text)}</textarea>`;
       break;
     case "checkbox":
       inputHtml = `<label style="font-size:13px;"><input type="checkbox" ${value.checked ? "checked" : ""} id="f_${def.id}" /> 첨부됨</label>`;
@@ -874,12 +1552,14 @@ function renderFieldRow(def, value) {
       inputHtml = riskToggleHtml(def.id, value.text);
       break;
     case "risk-toggle-amount":
+      const amountDisplayValue = formatNumber(value.amount);
       inputHtml = `
         ${riskToggleHtml(def.id, value.text)}
         <div class="risk-amount-wrap ${value.text === "있음" ? "" : "hidden"}" style="margin-top:6px;">
           <span class="field-sub-label">설정금액</span>
           <div class="input-with-unit">
-            <input type="number" min="0" value="${escapeHtmlForOcr(value.amount)}" data-ocr-value="${escapeHtmlForOcr(value.amount)}" id="f_${def.id}_amount" />
+            <input type="text" value="${amountDisplayValue}" data-ocr-value="${escapeHtmlForOcr(value.amount)}" id="f_${def.id}_amount"
+              onkeyup="this.value = formatNumber(this.value.replace(/,/g, ''))" />
             <span class="field-unit">원</span>
           </div>
         </div>`;
@@ -916,7 +1596,6 @@ function renderFieldRow(def, value) {
       ${inputHtml}
       ${needsReview ? `<p class="field-hint-text">⚠ ${escapeHtmlForOcr(def.trigger || "자동 인식 결과를 확인해주세요.")}</p>` : ""}
       ${riskNote}
-      ${["text", "number-unit", "masked-digits", "date"].includes(def.inputType) ? cropViewHtml(def.id, value.cropImageUrl) : ""}
     </div>`;
 }
 
@@ -998,8 +1677,7 @@ document.addEventListener("DOMContentLoaded", () => {
       ct_rent: { text: "0", confidence: 0.95 },
       ct_period: { start: "2026-08-01", end: "2028-07-31" },
       ct_balance_date: { text: "2026-07-31", confidence: 0.85 },
-      ct_special_terms: { text: "임차인은 원상복구 의무를 지며...", confidence: 0.55 },
-      ct_disclosure_attached: { checked: true },
+      ct_special_terms: { text: "임차인은 원상복구 의무를 지며...", confidence: 0.55 }
     });
   }
   if (typeof window.renderCrossCheckFields === "function") {
@@ -1008,4 +1686,7 @@ document.addEventListener("DOMContentLoaded", () => {
       cc_address: { a: "서울특별시 강남구 테헤란로 123", b: "서울 강남구 테헤란로 123" },
     });
   }
+
+  // 앱 초기화 시 용어사전 로드 (이미 상단에 정의된 함수 사용)
+  loadGlossary();
 });

@@ -1,12 +1,10 @@
 # [QA] B담당. F-1은 근거 없이 바로 답변, F-7은 RAG 근거 필수(ADR-0005).
 # 둘 다 glossary_terms 포함 필수. main.py의 /sessions/messages에서 호출됨.
-
-from langchain_anthropic import ChatAnthropic
+from langchain_openai import ChatOpenAI
 
 from rag.retriever import search_relevant_docs, has_evidence, find_glossary_terms
 
-
-llm = ChatAnthropic(model="claude-sonnet-4-6", temperature=0)
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
 # F-7 법조항 Q&A는 PRD Non-Goals에 따라 "수선책임"과 "묵시적갱신" 2개 주제로만 한정한다.
 # has_evidence()는 law 카테고리 전체 문서 대비 거리로 근거 유무를 보므로, 그것만으로는

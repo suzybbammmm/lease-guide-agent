@@ -8,14 +8,14 @@ import json
 import re
 from typing import Optional
 
-from langchain_anthropic import ChatAnthropic
+from langchain_openai import ChatOpenAI
 
 from agent.state import ContractState, VALID_STAGES
 from rag.retriever import search_relevant_docs
 
 
 # LLM 클라이언트 (LangGraph 노드 전용, 규칙기반 함수에서는 사용하지 않음 - ADR-0001)
-llm = ChatAnthropic(model="claude-sonnet-4-6", temperature=0)
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
 
 def _extract_json(text: str):
@@ -40,6 +40,98 @@ def _invoke_llm(prompt: str) -> str:
     """LLM 호출 공통 래퍼. 텍스트 응답을 반환."""
     response = llm.invoke(prompt)
     return response.content if hasattr(response, "content") else str(response)
+
+
+# ---------------------------------------------------------------------------
+# 등기부등본 OCR 결과 요약 (사용자 친화적 정리)
+# ---------------------------------------------------------------------------
+def summarize_registry_ocr(registry_text: str) -> dict:
+    """
+    등기부등본 OCR 원문을 사용자가 쉽게 이해할 수 있도록 간결하게 정리합니다.
+
+    Args:
+        registry_text: OCR로 추출된 등기부등본 원문
+
+    Returns:
+        {
+            "title_summary": "표제부 요약 (소재지, 면적 등)",
+            "gap_summary": "갑구 요약 (소유자 정보)",
+            "eul_summary": "을구 요약 (근저당권 등)",
+            "glossary_terms": [{"term": "근저당권", "definition": "...", "positions": [...]}]
+        }
+    """
+    from rag.retriever import find_glossary_terms, search_glossary
+
+    if not registry_text or len(registry_text.strip()) < 10:
+        return {
+            "title_summary": "표제부 정보를 찾을 수 없습니다.",
+            "gap_summary": "갑구 정보를 찾을 수 없습니다.",
+            "eul_summary": "을구 정보를 찾을 수 없습니다.",
+            "glossary_terms": []
+        }
+
+    prompt = f"""아래는 등기부등본 OCR 원문이야. 사회초년생이 쉽게 이해할 수 있도록 핵심 내용만 간결하게 정리해줘.
+
+[정리 규칙]
+1. 표제부: 소재지, 건물 종류, 면적만 추출
+2. 갑구: 소유자 이름, 주민번호 앞자리, 취득일만 추출
+3. 을구: 근저당권/전세권/압류 여부와 금액만 추출
+4. 불필요한 등기 접수번호, 법률 용어는 제외
+5. 각 섹션은 2-3줄 이내로 요약
+6. 금액은 "6,000만원" 형식으로 표시
+
+반환 형식 (JSON만):
+{{
+  "title_summary": "표제부 요약 (예: 부산광역시 금정구 장전동 418-32, 다가구주택 302호, 전유면적 21.50㎡)",
+  "gap_summary": "갑구 요약 (예: 소유자 박성호(720315), 2021년 3월 18일 소유권 취득)",
+  "eul_summary": "을구 요약 (예: 근저당권 설정 6,000만원(국민은행), 2021년 3월 20일 설정)"
+}}
+
+등기부등본 원문:
+{registry_text}
+"""
+
+    response_text = _invoke_llm(prompt)
+    parsed = _extract_json(response_text)
+
+    if not parsed or not isinstance(parsed, dict):
+        return {
+            "title_summary": "요약 생성 실패",
+            "gap_summary": "요약 생성 실패",
+            "eul_summary": "요약 생성 실패",
+            "glossary_terms": []
+        }
+
+    summaries = {
+        "title_summary": parsed.get("title_summary", "정보 없음"),
+        "gap_summary": parsed.get("gap_summary", "정보 없음"),
+        "eul_summary": parsed.get("eul_summary", "정보 없음")
+    }
+
+    # 요약 결과에서 용어사전 용어 찾기
+    combined_text = f"{summaries['title_summary']} {summaries['gap_summary']} {summaries['eul_summary']}"
+    term_matches = find_glossary_terms(combined_text)
+
+    # 각 용어의 정의를 가져오기
+    glossary_terms = []
+    seen_terms = set()  # 중복 제거용
+
+    for match in term_matches:
+        term = match["term"]
+        if term in seen_terms:
+            continue
+
+        seen_terms.add(term)
+        term_info = search_glossary(term)
+
+        glossary_terms.append({
+            "term": term,
+            "definition": term_info.get("definition", "정의를 찾을 수 없습니다."),
+            "positions": [m for m in term_matches if m["term"] == term]
+        })
+
+    summaries["glossary_terms"] = glossary_terms
+    return summaries
 
 
 # ---------------------------------------------------------------------------
@@ -69,12 +161,12 @@ def calculate_risk_ratio(
 def analyze_risk(state: ContractState) -> ContractState:
     """
     등기부등본/계약서 텍스트에서 근저당, 선순위보증금, 독소조항, 압류를 확인하고
-    위험도(높음/중간/낮음)와 위험 항목 리스트를 산출한다.
+    위험도(위험/주의/안전)와 위험 항목 리스트를 산출한다.
     """
     raw_text = state.get("raw_text", "")
 
     prompt = f"""아래 등기부등본/계약서 텍스트에서 [근저당, 선순위보증금, 독소조항, 압류]를
-확인하고 위험도(높음/중간/낮음)와 위험 항목 리스트를 JSON으로 반환해줘.
+확인하고 위험도(위험/주의/안전)와 위험 항목 리스트를 JSON으로 반환해줘.
 
 주의사항:
 - 이것은 법률 자문이 아니며, 사용자가 스스로 확인해야 할 체크포인트 안내임을 명시할 것
@@ -83,7 +175,7 @@ def analyze_risk(state: ContractState) -> ContractState:
 
 반환 형식 (JSON만, 다른 텍스트 없이):
 {{
-  "risk_level": "높음" | "중간" | "낮음",
+  "risk_level": "위험" | "주의" | "안전",
   "risk_items": ["설명 문구1", "설명 문구2"],
   "max_claim_amount": 숫자 또는 null,
   "notice": "법률 자문이 아닌 체크포인트 안내라는 문구"
@@ -103,6 +195,7 @@ def analyze_risk(state: ContractState) -> ContractState:
     # 근저당 금액이 추출됐고 사용자 시세가 있으면 규칙기반으로 비율을 별도 계산해 추가
     market_price = state.get("market_price", 0.0)
     senior_claim_amount = state.get("senior_claim_amount", 0.0)
+    risk_ratio = None
 
     if max_claim_amount:
         ratio = calculate_risk_ratio(
@@ -111,12 +204,31 @@ def analyze_risk(state: ContractState) -> ContractState:
             senior_claim_amount=senior_claim_amount,
         )
         if ratio is not None:
+            risk_ratio = ratio
             risk_items = risk_items + [f"근저당·선순위 비율(참고용): 시세 대비 약 {ratio:.1f}% 입니다."]
+
+            # 비율 기반으로 위험도 재계산 (규칙 기반)
+            # 0~30%: 안전 (안전)
+            # 30~70%: 주의 (주의)
+            # 70% 이상: 위험 (위험)
+            if ratio < 30:
+                risk_level = "안전"
+            elif ratio < 70:
+                risk_level = "주의"
+            else:
+                risk_level = "위험"
+
+            print(f"[DEBUG] nodes.py - ratio 계산됨: {ratio} -> risk_level: {risk_level}")
         else:
             risk_items = risk_items + ["시세 정보가 없어 비율 계산은 생략하고, 근저당 설정 여부만 안내드려요."]
+            print(f"[DEBUG] nodes.py - ratio 계산 실패 (None)")
+
+    print(f"[DEBUG] nodes.py - 최종 risk_ratio: {risk_ratio} (타입: {type(risk_ratio)})")
+    print(f"[DEBUG] nodes.py - 최종 risk_level: {risk_level}")
 
     state["risk_level"] = risk_level
     state["risk_items"] = risk_items
+    state["risk_ratio"] = risk_ratio  # 비율 저장 (UI에서 사용)
     return state
 
 

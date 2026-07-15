@@ -1,13 +1,15 @@
 # [State] A담당. B,C는 읽기만. 변경필요시 A에게 먼저 말할것
+# v2: 9단계 State → 4단계 Phase 구조로 전면 변경 (CLAUDE.md 참조)
 
-from typing import TypedDict, List
+from typing import TypedDict, List, Optional
 
 
 class ContractState(TypedDict):
-    """계약 분석 Agent의 상태 스키마"""
+    """계약 분석 Agent의 상태 스키마 (4-Phase 구조)"""
 
-    # 단계 관리
-    stage: str  # 현재 단계 (집찾는중/계약서검토/계약취소/계약금송금완료/잔금지급입주완료/전입신고완료/확정일자완료/보증보험가입완료/계약종료예정)
+    # 단계 관리 (4단계 Phase + 계약취소)
+    stage: str  # 현재 Phase (등기부등본분석중/계약서검토중/체크리스트진행중/리포트추출중/계약취소)
+    ui_step: str  # UI 진행 단계 (PHASE_1_REGISTRY/PHASE_2_CONTRACT/PHASE_3_CHECKLIST/PHASE_4_REPORT)
 
     # OCR 결과
     raw_text: str  # PDF에서 추출한 원본 텍스트
@@ -17,6 +19,7 @@ class ContractState(TypedDict):
 
     # 위험도 분석
     risk_level: str  # 위험도 수준 (높음/중간/낮음)
+    risk_ratio: float  # 위험 비율 (근저당·선순위 비율)
     risk_items: List[str]  # 위험 항목 리스트 ["전세가율 90%", "선순위 300만원"]
     clause_risks: List[dict]  # 특약 위험도 상세 [{"clause": "...", "risk": "...", "reason": "..."}]
 
@@ -52,37 +55,43 @@ class ContractState(TypedDict):
     session_cancelled: bool  # 계약 취소 여부 (F-9)
 
 
-# 허용된 stage 값 (검증용)
+# 허용된 stage 값 (4-Phase 구조, CLAUDE.md 기준)
 VALID_STAGES = [
-    "집찾는중",
-    "계약서검토",
-    "계약취소",
-    "계약금송금완료",
-    "잔금지급입주완료",
-    "전입신고완료",
-    "확정일자완료",
-    "보증보험가입완료",
-    "계약종료예정"
+    "등기부등본분석중",      # Phase 1: 등기부등본 업로드 및 위험도 분석
+    "계약서검토중",          # Phase 2: 계약서 업로드 및 특약·필수항목 검토
+    "체크리스트진행중",      # Phase 3: 계약 진행 체크리스트 확인
+    "리포트추출중",          # Phase 4: 최종 계약 리포트 생성 및 추출
+    "계약취소"               # 전역 액션: 언제든 호출 가능, Phase 1로 리셋
+]
+
+# 허용된 ui_step 값 (4-Phase UI 진행 단계)
+VALID_UI_STEPS = [
+    "PHASE_1_REGISTRY",      # Phase 1: 등기부등본 분석
+    "PHASE_2_CONTRACT",      # Phase 2: 계약서 검토·분석
+    "PHASE_3_CHECKLIST",     # Phase 3: 계약 진행 체크리스트
+    "PHASE_4_REPORT"         # Phase 4: 계약 리포트 추출
 ]
 
 # 허용된 risk_level 값
-VALID_RISK_LEVELS = ["높음", "중간", "낮음"]
+VALID_RISK_LEVELS = ["위험", "주의", "안전", "높음", "중간", "낮음"]  # 양쪽 표현 모두 허용
 
 
 def reset_state() -> ContractState:
     """
-    세션을 초기 상태로 되돌립니다 (F-9 계약취소용).
+    세션을 초기 상태로 되돌립니다 (계약취소 또는 신규 세션 시작 시).
 
     Returns:
-        초기화된 ContractState
+        초기화된 ContractState (Phase 1 상태)
     """
     return ContractState(
-        stage="집찾는중",
+        stage="등기부등본분석중",         # Phase 1부터 시작
+        ui_step="PHASE_1_REGISTRY",      # Phase 1 UI
         raw_text="",
         low_confidence_fields=[],
         registry_text="",
         contract_text="",
         risk_level="",
+        risk_ratio=0.0,
         risk_items=[],
         clause_risks=[],
         missing_fields=[],
@@ -107,11 +116,11 @@ def reset_state() -> ContractState:
 
 def update_stage(state: ContractState, new_stage: str) -> ContractState:
     """
-    계약 단계를 전환합니다 (F-10용).
+    계약 Phase를 전환합니다 (4-Phase 구조).
 
     Args:
         state: 현재 상태
-        new_stage: 전환할 단계 (VALID_STAGES 중 하나)
+        new_stage: 전환할 Phase (VALID_STAGES 중 하나)
 
     Returns:
         stage가 업데이트된 상태
@@ -123,4 +132,25 @@ def update_stage(state: ContractState, new_stage: str) -> ContractState:
         raise ValueError(f"유효하지 않은 stage: {new_stage}. 가능한 값: {VALID_STAGES}")
 
     state["stage"] = new_stage
+    return state
+
+
+def update_ui_step(state: ContractState, new_ui_step: str) -> ContractState:
+    """
+    UI 진행 단계를 전환합니다 (4-Phase UI).
+
+    Args:
+        state: 현재 상태
+        new_ui_step: 전환할 UI Phase (VALID_UI_STEPS 중 하나)
+
+    Returns:
+        ui_step이 업데이트된 상태
+
+    Raises:
+        ValueError: 유효하지 않은 ui_step 값
+    """
+    if new_ui_step not in VALID_UI_STEPS:
+        raise ValueError(f"유효하지 않은 ui_step: {new_ui_step}. 가능한 값: {VALID_UI_STEPS}")
+
+    state["ui_step"] = new_ui_step
     return state

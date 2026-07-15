@@ -4,14 +4,18 @@
 import os
 import shutil
 from typing import Optional
+from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+# .env 파일 로드 (OPENAI_API_KEY, CLOVA_OCR_URL 등)
+load_dotenv()
+
 # 내부 모듈 임포트
 from agent.state import ContractState, reset_state, update_stage  # Day 3, A: update_stage 활성화
-from agent.nodes import detect_stage_transition, cross_check  # B 구현 완료로 활성화
+from agent.nodes import detect_stage_transition, cross_check, summarize_registry_ocr  # B 구현 완료로 활성화
 from agent.qa_node import answer_question  # B 구현 완료로 활성화 (F-1/F-7 자동 라우팅)
 from agent.graph import graph  # Day 2, A: 그래프 임포트 활성화
 from ocr.extractor import extract_text_from_pdf
@@ -57,6 +61,10 @@ class AnalyzeResponse(BaseModel):
     missing_fields: list
     owner_name: str
     tenant_name: str
+    risk_ratio: Optional[float] = None  # 위험 비율 (근저당·선순위 비율)
+    registry_ocr_data: Optional[dict] = None  # 등기부등본 OCR 원시 데이터 (표제부/갑구/을구)
+    contract_ocr_data: Optional[dict] = None  # 계약서 OCR 원시 데이터
+    registry_summary: Optional[dict] = None  # 등기부등본 LLM 요약 (표제부/갑구/을구)
 
 
 class CrossCheckResponse(BaseModel):
@@ -163,6 +171,9 @@ async def analyze_contract(
     uploaded_file_paths = []
     combined_texts = []
     low_conf_fields = []
+    registry_ocr = None
+    contract_ocr = None
+    registry_summary = None
 
     # 1. 등기부등본 처리
     if registry_file is not None:
@@ -172,6 +183,10 @@ async def analyze_contract(
         state["registry_uploaded"] = True
         combined_texts.append(registry_result["ocr_result"]["full_text"])
         low_conf_fields += _collect_low_confidence_fields(registry_result["ocr_result"])
+        registry_ocr = registry_result["ocr_result"]  # OCR 원시 데이터 저장
+
+        # 등기부등본 LLM 요약 생성
+        registry_summary = summarize_registry_ocr(registry_result["ocr_result"]["full_text"])
     else:
         state["registry_text"] = ""
         state["registry_uploaded"] = False
@@ -184,6 +199,7 @@ async def analyze_contract(
         state["contract_uploaded"] = True
         combined_texts.append(contract_result["ocr_result"]["full_text"])
         low_conf_fields += _collect_low_confidence_fields(contract_result["ocr_result"])
+        contract_ocr = contract_result["ocr_result"]  # OCR 원시 데이터 저장
     else:
         state["contract_text"] = ""
         state["contract_uploaded"] = False
@@ -209,7 +225,11 @@ async def analyze_contract(
         # 분석이 끝난 시점에 main.py가 명시적으로 다음 단계로 전환한다.
         state = update_stage(result, "계약서검토")
 
-        # 5. 결과 반환 (low_confidence_fields 필수 포함)
+        # 5. 결과 반환 (low_confidence_fields 및 OCR 원시 데이터, LLM 요약 포함)
+        risk_ratio_value = result.get("risk_ratio", None)
+        print(f"[DEBUG] main.py - risk_ratio 값: {risk_ratio_value} (타입: {type(risk_ratio_value)})")
+        print(f"[DEBUG] main.py - risk_level 값: {result.get('risk_level', '')}")
+
         return AnalyzeResponse(
             risk_level=result.get("risk_level", ""),
             risk_items=result.get("risk_items", []),
@@ -217,7 +237,11 @@ async def analyze_contract(
             low_confidence_fields=low_conf_fields,
             missing_fields=result.get("missing_fields", []),
             owner_name=result.get("owner_name", ""),
-            tenant_name=result.get("tenant_name", "")
+            tenant_name=result.get("tenant_name", ""),
+            risk_ratio=risk_ratio_value,
+            registry_ocr_data=registry_ocr,
+            contract_ocr_data=contract_ocr,
+            registry_summary=registry_summary
         )
     except Exception as e:
         raise HTTPException(
@@ -415,6 +439,7 @@ async def get_notifications(id: str):
 # ============================================
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/data", StaticFiles(directory="data"), name="data")  # F-2: 용어사전 파일 서빙
 
 
 # ============================================
