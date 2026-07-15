@@ -23,6 +23,39 @@
   --radius-btn: 8px;
   --shadow-card: 0 1px 3px rgba(17, 24, 39, 0.08);
   --top-bar-height: 56px;
+
+  /* --- 확정 디자인 테마 (jeonse_phase1_registry_analysis 기준) --- */
+  --sidebar-bg: #0E1B3D;
+  --sidebar-bg-soft: #16234A;
+  --sidebar-text: #C7D2EC;
+  --sidebar-text-muted: #8FA3C9;
+  --sidebar-icon-muted: #A9B8DA;
+
+  --accent: #1D5FD1;
+  --accent-hover: #164FB0;
+  --accent-contrast: #5DA3F0;
+  --accent-soft: #CFE0FA;
+
+  --risk-safe: #16A34A;
+  --risk-safe-bg: #F0FDF4;
+  --risk-safe-text: #3B6D11;
+
+  --risk-caution: #BA7517;
+  --risk-caution-bg: #FFFBEB;
+  --risk-caution-text: #854F0B;
+
+  --risk-danger: #DC2626;
+  --risk-danger-bg: #FEF2F2;
+  --risk-danger-text: #991B1B;
+
+  --border: #E5E7EB;
+  --border-strong: #C7D2E8;
+  --surface-1: #EEF1F6;
+  --surface-2: #F6F8FC;
+
+  --text-primary: #111827;
+  --text-secondary: #4B5563;
+  --text-muted: #6B7280;
 }
 
 * {
@@ -74,19 +107,6 @@ button {
   font-weight: 700;
   font-size: 16px;
   color: var(--color-text);
-}
-
-#contract-cancel-btn {
-  background: var(--color-danger);
-  color: #fff;
-  padding: 8px 16px;
-  border-radius: var(--radius-btn);
-  font-weight: 600;
-  font-size: 13px;
-}
-
-#contract-cancel-btn:hover {
-  background: #B91C1C;
 }
 
 /* =========================================================
@@ -756,11 +776,6 @@ button {
     font-size: 14px;
   }
 
-  #contract-cancel-btn {
-    padding: 7px 12px;
-    font-size: 12px;
-  }
-
   .modal-box {
     width: 92vw;
     padding: 22px 18px;
@@ -894,7 +909,7 @@ html, body {
 #app-layout {
   display: flex;
   align-items: stretch;
-  height: calc(100vh - 64px);
+  height: 100vh;
 }
 
 #main-chat-area {
@@ -905,7 +920,17 @@ html, body {
   height: 100%;
 }
 
-#chat-scroll-area {
+#dashboard-view,
+#qa-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+#chat-scroll-area,
+#qa-scroll-area {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -1916,4 +1941,409 @@ html, body {
 .glossary-box-body strong {
   color: #1F2937;
   font-weight: 600;
+}
+
+/* =========================================================
+   확정 디자인 테마 컴포넌트
+   (jeonse_phase1_registry_analysis.html 기준으로 추출)
+   index.html은 이 클래스들만 사용하고 인라인 스타일은 쓰지 않는다.
+   ========================================================= */
+
+/* --- 사이드바 --- */
+
+.app-sidebar {
+  width: 168px;
+  flex-shrink: 0;
+  background: var(--sidebar-bg);
+  padding: 1.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.app-sidebar-brand-icon {
+  font-size: 18px;
+  color: var(--accent-contrast);
+}
+
+.app-sidebar-brand-text {
+  font-size: 15px;
+  font-weight: 500;
+  color: #FFFFFF;
+}
+
+.app-sidebar-tagline {
+  font-size: 11px;
+  color: var(--sidebar-text-muted);
+  margin: 0 0 1.5rem 26px;
+}
+
+.sidebar-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 8px;
+  margin-bottom: 4px;
+  background: none;
+  color: var(--sidebar-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-menu-item i {
+  font-size: 16px;
+  color: var(--sidebar-icon-muted);
+}
+
+.sidebar-menu-item.active {
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
+.sidebar-menu-item.active i {
+  color: #FFFFFF;
+}
+
+.sidebar-help-box {
+  background: var(--sidebar-bg-soft);
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: auto;
+}
+
+.sidebar-help-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: #FFFFFF;
+  margin: 0 0 2px;
+}
+
+.sidebar-help-desc {
+  font-size: 11px;
+  color: var(--sidebar-text-muted);
+  margin: 0 0 8px;
+}
+
+.sidebar-help-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--accent);
+  border: none;
+  border-radius: 8px;
+  padding: 7px;
+  color: #FFFFFF;
+  font-weight: 500;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* --- 카드 --- */
+
+.card {
+  background: #FFFFFF;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 1rem 1.25rem;
+}
+
+.card-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin: 0 0 10px;
+}
+
+/* --- 원형 위험도 게이지 --- */
+
+.risk-gauge {
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  border: 6px solid var(--risk-caution);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.risk-gauge-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.risk-gauge-value {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--risk-caution-text);
+}
+
+.risk-gauge.risk-safe {
+  border-color: var(--risk-safe);
+}
+
+.risk-gauge.risk-safe .risk-gauge-value {
+  color: var(--risk-safe-text);
+}
+
+.risk-gauge.risk-caution {
+  border-color: var(--risk-caution);
+}
+
+.risk-gauge.risk-caution .risk-gauge-value {
+  color: var(--risk-caution-text);
+}
+
+.risk-gauge.risk-danger {
+  border-color: var(--risk-danger);
+}
+
+.risk-gauge.risk-danger .risk-gauge-value {
+  color: var(--risk-danger-text);
+}
+
+/* --- 파일 업로드 드롭존 --- */
+
+.dropzone {
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-2);
+  text-align: center;
+}
+
+.dropzone-icon {
+  font-size: 24px;
+  color: var(--accent);
+}
+
+.dropzone-text {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.dropzone-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* --- 버튼 (주요 / 보조) --- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  border-radius: var(--radius-btn);
+  padding: 10px 16px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.btn-secondary {
+  background: #FFFFFF;
+  color: var(--text-secondary);
+  border: 0.5px solid var(--border);
+}
+
+.btn-secondary:hover {
+  background: var(--surface-2);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+/* =========================================================
+   Phase 레이아웃 보조 클래스 (프롬프트 3에서 추가)
+   프롬프트 1은 사이드바 메뉴/카드/게이지/드롭존/버튼 5종만 정의했고
+   상단 Phase 탭 바·2단 본문 레이아웃은 다루지 않았음. 아래 클래스들은
+   그 구조를 짜기 위한 최소한의 추가이며, 새 색상은 만들지 않고
+   위에서 정의한 CSS 변수만 사용한다.
+   ========================================================= */
+
+.phase-tab-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  margin-bottom: 1.25rem;
+}
+
+.phase-tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-btn);
+  background: #FFFFFF;
+  border: 0.5px solid var(--border);
+}
+
+.phase-tab-number {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--surface-1);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.phase-tab-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.phase-tab-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.phase-tab-status {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.phase-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.phase-tab.active .phase-tab-number {
+  background: #FFFFFF;
+  color: var(--accent);
+}
+
+.phase-tab.active .phase-tab-title {
+  color: #FFFFFF;
+}
+
+.phase-tab.active .phase-tab-status {
+  color: var(--accent-soft);
+}
+
+.phase-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.phase-heading-icon {
+  font-size: 18px;
+  color: var(--accent);
+}
+
+.phase-heading-text {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.phase-panel .panel-description {
+  margin: 0 0 1rem 26px;
+}
+
+.phase-body {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.phase-main-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.phase-side-col {
+  width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.phase-side-col .card {
+  text-align: center;
+}
+
+.building-report-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.building-report-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.building-report-item-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.building-report-item-value {
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0;
+  color: var(--text-primary);
+}
+
+@media (max-width: 860px) {
+  .phase-tab-nav {
+    flex-wrap: wrap;
+  }
+
+  .phase-body {
+    flex-direction: column;
+  }
+
+  .phase-side-col {
+    width: 100%;
+  }
 }

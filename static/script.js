@@ -322,11 +322,79 @@
       renderContractOcrData(data.contract_ocr_data);
     }
 
+    // 9) 건물 리포트 카드 + 원형 종합 위험도 게이지 (Phase 1 우측)
+    // data.risk_ratio는 agent/nodes.py의 calculate_risk_ratio() 값을 그대로 사용(실データ).
+    // data.building_report는 building/report.py의 calculate_overall_risk() 등이 완성되면
+    // 백엔드가 채워줄 자리이며, 아직 없으므로 DUMMY_BUILDING_REPORT로 대체한다.
+    renderBuildingReport(Object.assign(
+      {},
+      DUMMY_BUILDING_REPORT,
+      data.building_report,
+      { risk_ratio: data.risk_ratio }
+    ));
+
     // 관련 패널들을 보이게 전환
     ["#required-fields-panel", "#special-terms-panel", "#risk-ratio-panel"].forEach((sel) => {
       const el = $(sel);
       if (el) el.classList.remove("hidden");
     });
+  }
+
+  // building/report.py가 아직 없어 임시로 채워두는 더미 값.
+  // B가 calculate_overall_risk() 등을 완성해 /analyze 응답에
+  // building_report: { overall_risk, insurance_availability, building_info, registry_risk_summary }
+  // 형태로 실어 보내면, 위 renderAnalyzeResult()의 Object.assign이 이 더미값을 실제값으로 자동 덮어쓴다.
+  // (risk_ratio만 이미 실제 calculate_risk_ratio() 값을 쓰고 있음)
+  const DUMMY_BUILDING_REPORT = {
+    overall_risk: "주의", // calculate_overall_risk() 반환값: "안전" | "주의" | "위험"
+    insurance_availability: "가입 가능",
+    building_info: "위반 건축물 아님 · 최근 실거래가 4.8억",
+    registry_risk_summary: "근저당 1건 · 채권최고액 2.4억",
+  };
+
+  // overall_risk("안전"/"주의"/"위험")와 risk_ratio(근저당비율 숫자)를 받아
+  // 원형 위험도 게이지(#phase1-risk-gauge)와 건물 리포트 2x2 카드를 채웁니다.
+  function renderBuildingReport(report) {
+    report = report || {};
+    const overallRisk = String(report.overall_risk || "").trim();
+
+    const gauge = $("#phase1-risk-gauge");
+    const gaugeValue = $("#phase1-risk-gauge-value");
+    const gaugeNote = $("#phase1-risk-gauge-note");
+
+    if (gauge && gaugeValue) {
+      gauge.classList.remove("risk-safe", "risk-caution", "risk-danger");
+
+      // "안전"→--risk-safe, "주의"→--risk-caution, "위험"→--risk-danger
+      if (overallRisk === "안전") gauge.classList.add("risk-safe");
+      else if (overallRisk === "주의") gauge.classList.add("risk-caution");
+      else if (overallRisk === "위험") gauge.classList.add("risk-danger");
+
+      gaugeValue.textContent = overallRisk || "분석 대기";
+    }
+
+    if (gaugeNote) {
+      const noteByRisk = {
+        "안전": "특별한 위험 요소가 발견되지 않았어요.",
+        "주의": "일부 위험 요소가 있어 보증보험 가입 등을 함께 확인하는 걸 권장해요.",
+        "위험": "위험 요소가 확인되어 계약 전 반드시 확인이 필요해요.",
+      };
+      gaugeNote.textContent = noteByRisk[overallRisk] || "등기부등본을 업로드하면 AI가 종합 위험도를 판단해드려요.";
+    }
+
+    const ratio = Number(report.risk_ratio);
+    const priceRatioText = isNaN(ratio) ? "" : "전세가율 " + ratio.toFixed(1) + "%";
+
+    setBuildingReportItem("#report-insurance-value", report.insurance_availability);
+    setBuildingReportItem("#report-building-value", report.building_info);
+    setBuildingReportItem("#report-registry-risk-value", report.registry_risk_summary);
+    setBuildingReportItem("#report-price-ratio-value", priceRatioText);
+  }
+
+  function setBuildingReportItem(selector, text) {
+    const el = $(selector);
+    if (!el) return;
+    el.textContent = text || "분석 후 표시됩니다";
   }
 
   // risk_level("위험"/"주의"/"안전" 또는 "높음"/"중간"/"낮음" 또는 "high"/"medium"/"low" 모두 대응)에 따라
@@ -943,8 +1011,23 @@
         const err = await res.json().catch(() => ({}));
         throw new Error(err.detail || "계약 취소 요청이 실패했습니다.");
       }
-      // 화면 전체를 초기 상태로 리셋 (부분 상태값이 남지 않도록 새로고침)
-      location.reload();
+
+      // 확인 모달 닫기
+      const modal = $("#cancel-confirm-modal");
+      const agreeCheckbox = $("#cancel-agree-checkbox");
+      const confirmBtn = $("#cancel-confirm-btn");
+      if (modal) modal.classList.add("hidden");
+      if (agreeCheckbox) agreeCheckbox.checked = false;
+      if (confirmBtn) confirmBtn.disabled = true;
+
+      // 업로드된 파일 목록 비우기
+      const deedInput = $("#file-input-deed");
+      const contractInput = $("#file-input-contract");
+      if (deedInput) deedInput.value = "";
+      if (contractInput) contractInput.value = "";
+
+      // 화면을 1번 탭(Phase 1: 등기부등본 분석)으로 초기화
+      goToStep(1);
     } catch (e) {
       alert("계약 취소 처리 중 오류가 발생했어요: " + e.message);
     }
@@ -1069,28 +1152,22 @@
   // [일정 탭] F-10 표시 신규
   // ============================================
 
-  // #right-schedule-banner 안에 D-day 카드 컨테이너를 만들고,
-  // 8단계 STEP 목록(#schedule-list)보다 위에 붙입니다.
+  // Phase 3(#deadline-panel) 안에 D-day 카드 컨테이너를 만듭니다.
+  // (예전 8단계 STEP 목록(#schedule-list)은 4-Phase 구조로 개편하며 제거됨)
   function ensureDeadlineCardsContainer() {
     let container = $("#deadline-cards");
     if (container) return container;
 
-    const banner = $("#right-schedule-banner");
-    const scheduleList = $("#schedule-list");
-    if (!banner) return null;
+    const panel = $("#deadline-panel");
+    if (!panel) return null;
 
     container = document.createElement("div");
     container.id = "deadline-cards";
     container.style.display = "flex";
     container.style.flexDirection = "column";
     container.style.gap = "8px";
-    container.style.marginBottom = "14px";
 
-    if (scheduleList) {
-      banner.insertBefore(container, scheduleList);
-    } else {
-      banner.appendChild(container);
-    }
+    panel.appendChild(container);
     return container;
   }
 
@@ -1165,6 +1242,10 @@
   // Step Wizard 관리 함수
   // ============================================
 
+  // Step Wizard(1~6)는 4-Phase 구조 안에서 Phase 1/2에 나뉘어 들어있습니다.
+  // (Phase 3/4는 아직 준비 중 화면만 있어 Step에 대응되지 않습니다.)
+  const STEP_TO_PHASE = { 1: 1, 2: 1, 3: 2, 4: 2, 5: 2, 6: 2 };
+
   function goToStep(stepNumber) {
     // 모든 Step 숨기기
     document.querySelectorAll('.wizard-step-container').forEach(el => {
@@ -1177,23 +1258,28 @@
       currentStepEl.classList.remove('hidden');
     }
 
-    // Progress Indicator 업데이트
-    updateProgressIndicator(stepNumber);
+    // 해당 Step이 속한 Phase의 탭/패널 갱신
+    updateProgressIndicator(STEP_TO_PHASE[stepNumber] || 1);
 
     // 스크롤 최상단으로
     const scrollArea = document.getElementById('chat-scroll-area');
     if (scrollArea) scrollArea.scrollTop = 0;
   }
 
-  function updateProgressIndicator(stepNumber) {
-    document.querySelectorAll('.progress-step').forEach(el => {
-      const step = parseInt(el.dataset.step);
-      el.classList.remove('active', 'completed');
+  // phaseNumber(1~4)에 해당하는 Phase 패널만 보여주고, 상단 Phase 탭의
+  // 진행 중/완료/대기 상태를 갱신합니다.
+  function updateProgressIndicator(phaseNumber) {
+    document.querySelectorAll('.phase-panel').forEach(el => {
+      const phase = Number(el.dataset.phaseIndex);
+      el.classList.toggle('hidden', phase !== phaseNumber);
+    });
 
-      if (step < stepNumber) {
-        el.classList.add('completed');
-      } else if (step === stepNumber) {
-        el.classList.add('active');
+    document.querySelectorAll('.phase-tab').forEach(el => {
+      const phase = Number(el.dataset.phaseIndex);
+      const statusEl = el.querySelector('.phase-tab-status');
+      el.classList.toggle('active', phase === phaseNumber);
+      if (statusEl) {
+        statusEl.textContent = phase === phaseNumber ? '진행 중' : (phase < phaseNumber ? '완료' : '대기');
       }
     });
   }
@@ -1216,6 +1302,47 @@
         }
       });
     });
+  }
+
+  // ============================================
+  // 사이드바 뷰 전환: 홈 대시보드 <-> Q&A 채팅
+  // ============================================
+
+  function showDashboardView() {
+    const dashboardView = document.getElementById('dashboard-view');
+    const qaView = document.getElementById('qa-view');
+    const homeBtn = document.getElementById('sidebar-menu-home');
+    const qaBtn = document.getElementById('sidebar-menu-qa');
+
+    if (dashboardView) dashboardView.classList.remove('hidden');
+    if (qaView) qaView.classList.add('hidden');
+
+    if (homeBtn) { homeBtn.classList.add('active'); homeBtn.setAttribute('aria-pressed', 'true'); }
+    if (qaBtn) { qaBtn.classList.remove('active'); qaBtn.setAttribute('aria-pressed', 'false'); }
+  }
+
+  function showQaView() {
+    const dashboardView = document.getElementById('dashboard-view');
+    const qaView = document.getElementById('qa-view');
+    const homeBtn = document.getElementById('sidebar-menu-home');
+    const qaBtn = document.getElementById('sidebar-menu-qa');
+
+    if (dashboardView) dashboardView.classList.add('hidden');
+    if (qaView) qaView.classList.remove('hidden');
+
+    if (homeBtn) { homeBtn.classList.remove('active'); homeBtn.setAttribute('aria-pressed', 'false'); }
+    if (qaBtn) { qaBtn.classList.add('active'); qaBtn.setAttribute('aria-pressed', 'true'); }
+
+    scrollChatToBottom();
+    const input = document.getElementById('chat-input');
+    if (input) input.focus();
+  }
+
+  function initSidebarNav() {
+    const homeBtn = document.getElementById('sidebar-menu-home');
+    const qaBtn = document.getElementById('sidebar-menu-qa');
+    if (homeBtn) homeBtn.addEventListener('click', showDashboardView);
+    if (qaBtn) qaBtn.addEventListener('click', showQaView);
   }
 
   function initWizardActions() {
@@ -1304,6 +1431,7 @@
     // Step Wizard 초기화 (버튼 이벤트 등록)
     initWizardActions();
     initAccordions();
+    initSidebarNav();
 
     // 용어사전 로드 (F-2)
     loadGlossary();
@@ -1342,7 +1470,7 @@ function applyStepVisibility(step) {
 
 // 대화창을 맨 아래로 스크롤합니다.
 function scrollChatToBottom() {
-  const scrollArea = document.getElementById("chat-scroll-area");
+  const scrollArea = document.getElementById("qa-scroll-area");
   if (!scrollArea) return;
   requestAnimationFrame(() => {
     scrollArea.scrollTop = scrollArea.scrollHeight;

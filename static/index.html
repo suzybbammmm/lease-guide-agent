@@ -11,463 +11,437 @@
 </head>
 <body>
 
-  <!-- ===================== 상단 바 ===================== -->
-  <header id="top-bar">
-    <div id="app-title">
-      <svg class="app-logo" width="32" height="38" viewBox="0 0 80 96" aria-hidden="true" focusable="false">
-        <path d="M18 52 L10 92 L40 76 L70 92 L62 52" fill="oklch(0.6 0.19 250)"
-              stroke="oklch(0.6 0.19 250)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
-        <circle cx="40" cy="34" r="32" fill="oklch(0.42 0.19 258)"/>
-        <path d="M26 35 L36 45 L55 22" fill="none" stroke="oklch(1 0 0)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      <span class="app-title-text">계약할래말래</span>
-    </div>
-    <button id="contract-cancel-btn" type="button" aria-haspopup="dialog" aria-controls="cancel-confirm-modal">
-      계약 취소
-    </button>
-  </header>
-
-  <!-- ===================== 전체 레이아웃 ===================== -->
+  <!-- ===================== 전체 레이아웃 (좌측 사이드바 + 본문) ===================== -->
   <div id="app-layout">
 
-    <!-- ===================== 좌측: 진행 단계 배너 ===================== -->
-    <aside id="left-stage-banner" aria-label="계약 진행 단계">
+    <!-- ===================== 좌측: 사이드바 ===================== -->
+    <aside class="app-sidebar" aria-label="사이드바">
+      <div class="app-sidebar-brand">
+        <svg class="app-sidebar-brand-icon" width="18" height="21" viewBox="0 0 80 96" aria-hidden="true" focusable="false">
+          <path d="M18 52 L10 92 L40 76 L70 92 L62 52" fill="currentColor"
+                stroke="currentColor" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="40" cy="34" r="32" fill="currentColor"/>
+          <path d="M26 35 L36 45 L55 22" fill="none" stroke="#0E1B3D" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="app-sidebar-brand-text">계약할래말래</span>
+      </div>
+      <p class="app-sidebar-tagline">AI 임대차 계약 가이드</p>
 
-      <!-- 계약 전 -->
-      <section class="stage active" id="stage-before" data-phase="before">
-        <div class="stage-header">
-          <span class="stage-marker">▶</span>
-          <span class="stage-name">계약 전</span>
-        </div>
-        <ul class="stage-menu" data-phase-menu="before">
-          <li class="menu-item active" id="menu-deed-analysis" data-state="deed_analysis">등기부등본 분석</li>
-        </ul>
-      </section>
+      <button type="button" class="sidebar-menu-item active" id="sidebar-menu-home" aria-pressed="true">
+        <span aria-hidden="true">⌂</span>
+        <span>홈 대시보드</span>
+      </button>
+      <button type="button" class="sidebar-menu-item" id="sidebar-menu-qa" aria-pressed="false">
+        <span aria-hidden="true">✦</span>
+        <span>Q&amp;A</span>
+      </button>
 
-      <!-- 계약 중 -->
-      <section class="stage inactive" id="stage-during" data-phase="during">
-        <div class="stage-header">
-          <span class="stage-marker">○</span>
-          <span class="stage-name">계약 중</span>
-        </div>
-        <ul class="stage-menu hidden" data-phase-menu="during">
-          <li class="menu-item" id="menu-contract-review" data-state="contract_review">계약서 분석</li>
-          <li class="menu-item" id="menu-cross-check" data-state="contract_review">소유자·임대인 교차검증</li>
-          <li class="menu-item" id="menu-required-fields" data-state="contract_review">필수 기재사항 확인</li>
-          <li class="menu-item" id="menu-special-terms" data-state="contract_review">특약 검토</li>
-          <li class="menu-item" id="menu-deposit-transfer" data-state="deposit_transfer">계약금 송금</li>
-        </ul>
-      </section>
-
-      <!-- 계약 후 -->
-      <section class="stage inactive" id="stage-after" data-phase="after">
-        <div class="stage-header">
-          <span class="stage-marker">○</span>
-          <span class="stage-name">계약 후</span>
-        </div>
-        <ul class="stage-menu hidden" data-phase-menu="after">
-          <li class="menu-item" id="menu-fixed-date" data-state="fixed_date">확정일자</li>
-          <li class="menu-item" id="menu-move-in-report" data-state="move_in_report">전입신고</li>
-          <li class="menu-item" id="menu-balance-payment" data-state="balance_payment">잔금 지급</li>
-          <li class="menu-item" id="menu-move-in-complete" data-state="move_in_complete">입주 완료</li>
-        </ul>
-      </section>
-
+      <div class="sidebar-help-box">
+        <p class="sidebar-help-title">계약을 그만두시겠어요?</p>
+        <p class="sidebar-help-desc">계약취소 시 업로드한 문서와 진행 데이터가 모두 삭제돼요.</p>
+        <button type="button" class="sidebar-help-btn" id="contract-cancel-btn"
+                aria-haspopup="dialog" aria-controls="cancel-confirm-modal">계약취소</button>
+      </div>
     </aside>
 
-    <!-- ===================== 중앙: AI 챗봇 메인 영역 ===================== -->
+    <!-- ===================== 본문: AI 챗봇 + Phase 콘텐츠 ===================== -->
     <main id="main-chat-area">
 
-      <!-- Progress Indicator -->
-      <div id="step-progress-indicator" class="progress-indicator">
-        <div class="progress-step active" data-step="1">
-          <div class="step-number">1</div>
-          <div class="step-label">등기부등본<br/>업로드</div>
+      <!-- 4단계 Phase 탭 네비게이션 -->
+      <!-- ===================== 대시보드 뷰: Phase 탭 + 본문 ===================== -->
+      <div id="dashboard-view">
+      <nav class="phase-tab-nav" id="phase-tab-nav" aria-label="계약 진행 단계">
+        <div class="phase-tab active" data-phase="PHASE_1_REGISTRY" data-phase-index="1">
+          <span class="phase-tab-number">1</span>
+          <span class="phase-tab-text">
+            <span class="phase-tab-title">등기부등본 분석</span>
+            <span class="phase-tab-status">진행 중</span>
+          </span>
         </div>
-        <div class="progress-connector"></div>
-        <div class="progress-step" data-step="2">
-          <div class="step-number">2</div>
-          <div class="step-label">OCR<br/>검토</div>
+        <div class="phase-tab" data-phase="PHASE_2_CONTRACT" data-phase-index="2">
+          <span class="phase-tab-number">2</span>
+          <span class="phase-tab-text">
+            <span class="phase-tab-title">계약서 검토·분석</span>
+            <span class="phase-tab-status">대기</span>
+          </span>
         </div>
-        <div class="progress-connector"></div>
-        <div class="progress-step" data-step="3">
-          <div class="step-number">3</div>
-          <div class="step-label">계약서<br/>업로드</div>
+        <div class="phase-tab" data-phase="PHASE_3_CHECKLIST" data-phase-index="3">
+          <span class="phase-tab-number">3</span>
+          <span class="phase-tab-text">
+            <span class="phase-tab-title">계약 진행 체크리스트</span>
+            <span class="phase-tab-status">대기</span>
+          </span>
         </div>
-        <div class="progress-connector"></div>
-        <div class="progress-step" data-step="4">
-          <div class="step-number">4</div>
-          <div class="step-label">계약<br/>검토</div>
+        <div class="phase-tab" data-phase="PHASE_4_REPORT" data-phase-index="4">
+          <span class="phase-tab-number">4</span>
+          <span class="phase-tab-text">
+            <span class="phase-tab-title">계약 리포트 추출</span>
+            <span class="phase-tab-status">대기</span>
+          </span>
         </div>
-        <div class="progress-connector"></div>
-        <div class="progress-step" data-step="5">
-          <div class="step-number">5</div>
-          <div class="step-label">교차<br/>검증</div>
-        </div>
-        <div class="progress-connector"></div>
-        <div class="progress-step" data-step="6">
-          <div class="step-number">6</div>
-          <div class="step-label">완료</div>
-        </div>
-      </div>
+      </nav>
 
-      <!-- 스크롤 영역: Step별 패널 -->
+      <!-- 스크롤 영역: Phase별 패널 -->
       <div id="chat-scroll-area">
 
-        <!-- Step 1: 등기부등본 업로드 -->
-        <section id="step-1-panel" class="wizard-step-container" data-wizard-step="1">
-          <div class="panel-card">
-            <h3 class="panel-title">Step 1: 등기부등본 업로드</h3>
-            <p class="panel-description">먼저 등기부등본 PDF 파일을 업로드해주세요. 자동으로 OCR 분석을 시작합니다.</p>
-
-            <div class="upload-field">
-              <label for="file-input-deed">PDF 파일 선택</label>
-              <input type="file" id="file-input-deed" accept="application/pdf" />
-              <p class="field-hint">PDF만 업로드 가능합니다 · 이미지 업로드는 추후 지원 예정</p>
-            </div>
-
-            <div class="upload-field">
-              <label for="input-market-price">사용자 입력 시세 <span class="required-mark">(필수)</span></label>
-              <div class="input-with-unit">
-                <input type="number" id="input-market-price" inputmode="numeric" min="0" step="1" placeholder="예: 500000000" />
-                <span class="field-unit">원</span>
-              </div>
-            </div>
-
-            <div class="upload-field">
-              <label for="input-prior-amount">선순위 금액 <span class="optional-mark">(선택)</span></label>
-              <div class="input-with-unit">
-                <input type="number" id="input-prior-amount" inputmode="numeric" min="0" step="1" placeholder="미입력 시 0으로 계산" />
-                <span class="field-unit">원</span>
-              </div>
-            </div>
-
-            <button type="button" class="primary-btn" id="doc-upload-submit-btn">업로드 및 분석 시작</button>
+        <!-- ===================== Phase 1: 등기부등본 분석 ===================== -->
+        <section id="phase-1-panel" class="phase-panel" data-phase-index="1">
+          <div class="phase-heading">
+            <span class="phase-heading-icon" aria-hidden="true">⌂</span>
+            <span class="phase-heading-text">Phase 1. 등기부등본 분석</span>
           </div>
-        </section>
+          <p class="panel-description">계약할 집의 등기부등본을 업로드하면 주소를 기반으로 건물 리포트를 만들어드려요.</p>
 
-        <!-- Step 2: OCR 결과 확인 및 수정 -->
-        <section id="step-2-panel" class="wizard-step-container hidden" data-wizard-step="2">
+          <div class="phase-body">
+            <div class="phase-main-col">
 
-          <!-- 위험도 분석 결과 -->
-          <div class="panel-card" id="risk-ratio-panel">
-            <h3 class="panel-title">위험도 분석</h3>
-            <div class="risk-ratio-result" data-mode="calculated">
+              <!-- Step 1: 등기부등본 업로드 -->
+              <section id="step-1-panel" class="wizard-step-container" data-wizard-step="1">
+                <div class="card">
+                  <h3 class="card-title">1. 등기부등본 업로드</h3>
 
-              <!-- 위험도 요약 -->
-              <div class="risk-summary">
-                <div class="risk-percentage-large" id="risk-percentage">0%</div>
-                <div class="risk-badge" id="risk-badge">계산 대기</div>
-              </div>
-
-              <!-- 3단계 막대바 -->
-              <div class="risk-bar-container">
-                <div class="risk-bar-track">
-                  <div class="risk-bar-segment risk-bar-safe">
-                    <span class="risk-bar-label">안전</span>
+                  <div class="dropzone">
+                    <span class="dropzone-icon" aria-hidden="true">⬆</span>
+                    <label for="file-input-deed" class="dropzone-text">등기부등본 PDF 파일을 선택하여 업로드</label>
+                    <span class="dropzone-hint">PDF만 업로드 가능 · 이미지 업로드는 추후 지원 예정</span>
+                    <input type="file" id="file-input-deed" accept="application/pdf" />
                   </div>
-                  <div class="risk-bar-segment risk-bar-caution">
-                    <span class="risk-bar-label">주의</span>
+
+                  <div class="upload-field">
+                    <label for="input-market-price">사용자 입력 시세 <span class="required-mark">(필수)</span></label>
+                    <div class="input-with-unit">
+                      <input type="number" id="input-market-price" inputmode="numeric" min="0" step="1" placeholder="예: 500000000" />
+                      <span class="field-unit">원</span>
+                    </div>
                   </div>
-                  <div class="risk-bar-segment risk-bar-danger">
-                    <span class="risk-bar-label">위험</span>
+
+                  <div class="upload-field">
+                    <label for="input-prior-amount">선순위 금액 <span class="optional-mark">(선택)</span></label>
+                    <div class="input-with-unit">
+                      <input type="number" id="input-prior-amount" inputmode="numeric" min="0" step="1" placeholder="미입력 시 0으로 계산" />
+                      <span class="field-unit">원</span>
+                    </div>
                   </div>
-                  <div class="risk-bar-indicator" id="risk-bar-indicator" style="left: 0%;"></div>
+
+                  <button type="button" class="btn btn-primary" id="doc-upload-submit-btn">업로드 및 분석 시작</button>
                 </div>
-                <div class="risk-bar-scale">
-                  <span>0%</span>
-                  <span>30%</span>
-                  <span>70%</span>
-                  <span>100%</span>
+              </section>
+
+              <!-- Step 2: OCR 결과 확인 및 수정 -->
+              <section id="step-2-panel" class="wizard-step-container hidden" data-wizard-step="2">
+
+                <!-- 위험도 분석 결과 -->
+                <div class="card" id="risk-ratio-panel">
+                  <h3 class="card-title">위험도 분석</h3>
+                  <div class="risk-ratio-result" data-mode="calculated">
+
+                    <div class="risk-summary">
+                      <div class="risk-percentage-large" id="risk-percentage">0%</div>
+                      <div class="risk-badge" id="risk-badge">계산 대기</div>
+                    </div>
+
+                    <div class="risk-bar-container">
+                      <div class="risk-bar-track">
+                        <div class="risk-bar-segment risk-bar-safe">
+                          <span class="risk-bar-label">안전</span>
+                        </div>
+                        <div class="risk-bar-segment risk-bar-caution">
+                          <span class="risk-bar-label">주의</span>
+                        </div>
+                        <div class="risk-bar-segment risk-bar-danger">
+                          <span class="risk-bar-label">위험</span>
+                        </div>
+                        <div class="risk-bar-indicator" id="risk-bar-indicator" style="left: 0%;"></div>
+                      </div>
+                      <div class="risk-bar-scale">
+                        <span>0%</span>
+                        <span>30%</span>
+                        <span>70%</span>
+                        <span>100%</span>
+                      </div>
+                    </div>
+
+                    <p class="risk-ratio-formula">(채권최고액 + 선순위 금액) ÷ 사용자 입력 시세 × 100</p>
+                    <ul id="risk-items-list" class="checklist"></ul>
+                  </div>
                 </div>
+
+                <!-- 등기부등본 OCR 결과 (Accordion) -->
+                <div class="card">
+                  <h3 class="card-title">등기부등본 인식 결과</h3>
+                  <p class="field-group-hint">
+                    자동 인식 신뢰도가 낮은 항목은 <span class="legend-swatch needs-review-swatch"></span>노란색 배경으로 표시됩니다.
+                    압류·근저당 등 위험 항목은 직접 확인해주세요.
+                  </p>
+
+                  <div class="accordion-item">
+                    <button type="button" class="accordion-header" data-accordion="registry-title">
+                      <span class="accordion-title">▼ 표제부 (소재지, 면적 등)</span>
+                    </button>
+                    <div class="accordion-content" id="accordion-registry-title">
+                      <div id="registry-field-group-title" class="ocr-field-group"></div>
+                    </div>
+                  </div>
+
+                  <div class="accordion-item">
+                    <button type="button" class="accordion-header" data-accordion="registry-owner">
+                      <span class="accordion-title">▼ 갑구 (소유자 정보)</span>
+                    </button>
+                    <div class="accordion-content hidden" id="accordion-registry-owner">
+                      <div id="registry-field-group-owner" class="ocr-field-group"></div>
+                    </div>
+                  </div>
+
+                  <div class="accordion-item">
+                    <button type="button" class="accordion-header" data-accordion="registry-rights">
+                      <span class="accordion-title">▼ 을구 (근저당권, 전세권 등)</span>
+                    </button>
+                    <div class="accordion-content hidden" id="accordion-registry-rights">
+                      <div id="registry-field-group-rights" class="ocr-field-group"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 건물 리포트 (건축HUB·실거래가 연동 예정, B 담당 신규 모듈 자리) -->
+                <div class="card">
+                  <h3 class="card-title">2. 건물 리포트</h3>
+                  <div class="building-report-grid" id="building-report-grid">
+                    <div class="card">
+                      <div class="building-report-item-head">
+                        <span aria-hidden="true">🛡</span>
+                        <p class="building-report-item-label">보증보험 가입 가능 여부</p>
+                      </div>
+                      <p class="building-report-item-value" id="report-insurance-value">분석 후 표시됩니다</p>
+                    </div>
+                    <div class="card">
+                      <div class="building-report-item-head">
+                        <span aria-hidden="true">🏗</span>
+                        <p class="building-report-item-label">건축물 정보</p>
+                      </div>
+                      <p class="building-report-item-value" id="report-building-value">분석 후 표시됩니다</p>
+                    </div>
+                    <div class="card">
+                      <div class="building-report-item-head">
+                        <span aria-hidden="true">⚠</span>
+                        <p class="building-report-item-label">등기 위험 요소</p>
+                      </div>
+                      <p class="building-report-item-value" id="report-registry-risk-value">분석 후 표시됩니다</p>
+                    </div>
+                    <div class="card">
+                      <div class="building-report-item-head">
+                        <span aria-hidden="true">📈</span>
+                        <p class="building-report-item-label">시세 및 전세가율</p>
+                      </div>
+                      <p class="building-report-item-value" id="report-price-ratio-value">분석 후 표시됩니다</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="wizard-actions">
+                  <button type="button" class="btn btn-secondary" id="step-2-prev-btn">이전</button>
+                  <button type="button" class="btn btn-primary" id="step-2-next-btn">다음 단계: 계약서 검토</button>
+                </div>
+              </section>
+
+            </div>
+
+            <!-- 우측: AI 종합 위험도 게이지 -->
+            <div class="phase-side-col">
+              <div class="card">
+                <p class="card-title">AI 종합 위험도</p>
+                <div class="risk-gauge" id="phase1-risk-gauge">
+                  <span class="risk-gauge-label">종합 위험도</span>
+                  <span class="risk-gauge-value" id="phase1-risk-gauge-value">분석 대기</span>
+                </div>
+                <p class="panel-description" id="phase1-risk-gauge-note">등기부등본을 업로드하면 AI가 종합 위험도를 판단해드려요.</p>
               </div>
-
-              <p class="risk-ratio-formula">(채권최고액 + 선순위 금액) ÷ 사용자 입력 시세 × 100</p>
-              <ul id="risk-items-list" class="checklist"></ul>
+              <button type="button" class="btn btn-primary btn-block" id="phase1-to-phase2-btn">계약서 분석으로 이동</button>
+              <button type="button" class="btn btn-secondary btn-block" id="phase1-detail-report-btn">상세 리포트 보기</button>
             </div>
           </div>
+        </section>
 
-          <!-- 등기부등본 OCR 결과 (Accordion) -->
-          <div class="panel-card">
-            <h3 class="panel-title">등기부등본 인식 결과</h3>
-            <p class="field-group-hint">
-              자동 인식 신뢰도가 낮은 항목은 <span class="legend-swatch needs-review-swatch"></span>노란색 배경으로 표시됩니다.
-              압류·근저당 등 위험 항목은 직접 확인해주세요.
-            </p>
+        <!-- ===================== Phase 2: 계약서 검토·분석 ===================== -->
+        <section id="phase-2-panel" class="phase-panel hidden" data-phase-index="2">
+          <div class="phase-heading">
+            <span class="phase-heading-icon" aria-hidden="true">✎</span>
+            <span class="phase-heading-text">Phase 2. 계약서 검토·분석</span>
+          </div>
+          <p class="panel-description">임대차 계약서를 업로드하면 특약사항·필수 기재사항·교차검증을 도와드려요.</p>
 
-            <!-- Accordion: 표제부 -->
-            <div class="accordion-item">
-              <button type="button" class="accordion-header" data-accordion="registry-title">
-                <span class="accordion-title">▼ 표제부 (소재지, 면적 등)</span>
-              </button>
-              <div class="accordion-content" id="accordion-registry-title">
-                <div id="registry-field-group-title" class="ocr-field-group"></div>
+          <div class="phase-body">
+            <div class="phase-main-col">
+
+              <!-- Step 3: 계약서 업로드 -->
+              <section id="step-3-panel" class="wizard-step-container hidden" data-wizard-step="3">
+                <div class="card">
+                  <h3 class="card-title">임대차 계약서 업로드</h3>
+
+                  <div class="dropzone">
+                    <span class="dropzone-icon" aria-hidden="true">⬆</span>
+                    <label for="file-input-contract" class="dropzone-text">계약서 PDF 파일을 선택하여 업로드</label>
+                    <span class="dropzone-hint">표준계약서 양식을 권장합니다</span>
+                    <input type="file" id="file-input-contract" accept="application/pdf" />
+                  </div>
+
+                  <button type="button" class="btn btn-primary" id="contract-upload-submit-btn">계약서 업로드 및 분석</button>
+                </div>
+
+                <div class="wizard-actions">
+                  <button type="button" class="btn btn-secondary" id="step-3-prev-btn">이전</button>
+                </div>
+              </section>
+
+              <!-- Step 4: 계약서 검토 -->
+              <section id="step-4-panel" class="wizard-step-container hidden" data-wizard-step="4">
+
+                <div class="card">
+                  <h3 class="card-title">계약서 요약</h3>
+                  <div id="contract-summary-content"></div>
+                </div>
+
+                <div class="card">
+                  <h3 class="card-title">필수 기재사항 확인</h3>
+                  <ul id="required-fields-list" class="checklist">
+                    <li class="check-ok">✔ 계약기간</li>
+                    <li class="check-ok">✔ 주소</li>
+                    <li class="check-ok">✔ 임대료</li>
+                  </ul>
+                </div>
+
+                <div class="card">
+                  <h3 class="card-title">특약사항 검토</h3>
+                  <div id="special-terms-accordion" class="accordion-container"></div>
+                </div>
+
+                <div class="card">
+                  <h3 class="card-title">계약서 인식 결과 (확인·수정 가능)</h3>
+                  <p class="field-group-hint">
+                    특히 금액·날짜·특약사항은 인식 오류가 잦습니다. 원문 이미지를 함께 확인해주세요.
+                  </p>
+                  <div id="contract-field-group" class="ocr-field-group"></div>
+                </div>
+
+                <div class="wizard-actions">
+                  <button type="button" class="btn btn-secondary" id="step-4-prev-btn">이전</button>
+                  <button type="button" class="btn btn-primary" id="step-4-next-btn">다음 단계: 교차검증</button>
+                </div>
+              </section>
+
+              <!-- Step 5: 교차검증 -->
+              <section id="step-5-panel" class="wizard-step-container hidden" data-wizard-step="5">
+                <div class="card">
+                  <h3 class="card-title">소유자·임대인 교차검증</h3>
+                  <p class="field-group-hint">등기부등본과 계약서에서 인식된 값을 비교합니다. 다르면 직접 선택하거나 새로 입력해주세요.</p>
+                  <div id="cross-check-field-group" class="ocr-field-group"></div>
+                  <button type="button" class="btn btn-secondary" id="cross-check-btn">다시 확인</button>
+                </div>
+
+                <div class="wizard-actions">
+                  <button type="button" class="btn btn-secondary" id="step-5-prev-btn">이전</button>
+                  <button type="button" class="btn btn-primary" id="step-5-next-btn">검토 완료</button>
+                </div>
+              </section>
+
+              <!-- Step 6: 완료 -->
+              <section id="step-6-panel" class="wizard-step-container hidden" data-wizard-step="6">
+                <div class="card completion-card">
+                  <div class="completion-icon">✓</div>
+                  <h3 class="card-title">등기부등본·계약서 검토 완료!</h3>
+                  <p class="panel-description">
+                    분석이 모두 완료되었습니다. 다음 Phase(계약 진행 체크리스트)에서 계약 진행 상황을 관리할 수 있습니다.<br/>
+                    궁금한 사항은 아래 채팅창에서 질문해주세요.
+                  </p>
+                </div>
+              </section>
+
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== Phase 3: 계약 진행 체크리스트 ===================== -->
+        <section id="phase-3-panel" class="phase-panel hidden" data-phase-index="3">
+          <div class="phase-heading">
+            <span class="phase-heading-icon" aria-hidden="true">☑</span>
+            <span class="phase-heading-text">Phase 3. 계약 진행 체크리스트</span>
+          </div>
+          <p class="panel-description">전입신고·확정일자 등 계약 후 챙겨야 할 절차와 기한을 안내해드려요.</p>
+
+          <div class="card">
+            <h3 class="card-title">준비 중이에요</h3>
+            <p class="panel-description">계약 진행 체크리스트 화면은 현재 준비 중입니다. 완료되면 이곳에서 확인하실 수 있어요.</p>
+          </div>
+
+          <!-- F-10: 기한 D-day 카드 (renderDeadlineCards가 채워 넣는 자리) -->
+          <div class="card" id="deadline-panel">
+            <h3 class="card-title">기한 안내</h3>
+          </div>
+        </section>
+
+        <!-- ===================== Phase 4: 계약 리포트 추출 ===================== -->
+        <section id="phase-4-panel" class="phase-panel hidden" data-phase-index="4">
+          <div class="phase-heading">
+            <span class="phase-heading-icon" aria-hidden="true">▤</span>
+            <span class="phase-heading-text">Phase 4. 계약 리포트 추출</span>
+          </div>
+          <p class="panel-description">지금까지의 분석 내용을 계약 리포트로 정리해드려요.</p>
+
+          <div class="card">
+            <h3 class="card-title">준비 중이에요</h3>
+            <p class="panel-description">계약 리포트 추출 화면은 현재 준비 중입니다. 완료되면 이곳에서 확인하실 수 있어요.</p>
+          </div>
+        </section>
+
+      </div>
+      </div>
+      <!-- ===================== /대시보드 뷰 ===================== -->
+
+      <!-- ===================== Q&A 뷰: 사이드바 "Q&A" 클릭 시에만 표시 ===================== -->
+      <section id="qa-view" class="hidden" aria-label="Q&A 채팅">
+        <div id="qa-scroll-area">
+
+          <!-- 대화 내역 -->
+          <div id="chat-history">
+            <div class="chat-message assistant">
+              <div class="chat-avatar">AI</div>
+              <div class="chat-bubble">
+                안녕하세요! 부동산 계약 도우미입니다. 먼저 <strong>등기부등본 PDF</strong>를 업로드해 주시면 분석을 시작할게요.
               </div>
             </div>
+          </div>
 
-            <!-- Accordion: 갑구 -->
-            <div class="accordion-item">
-              <button type="button" class="accordion-header" data-accordion="registry-owner">
-                <span class="accordion-title">▼ 갑구 (소유자 정보)</span>
-              </button>
-              <div class="accordion-content hidden" id="accordion-registry-owner">
-                <div id="registry-field-group-owner" class="ocr-field-group"></div>
-              </div>
+          <!-- 예외 처리 카드 -->
+          <section id="exception-cards" aria-label="예외 상황 안내">
+            <div class="exception-card hidden" data-type="single-doc">
+              <p>⚠ 등기부등본과 계약서를 모두 업로드해야 소유자·임대인 교차검증이 가능합니다.</p>
             </div>
-
-            <!-- Accordion: 을구 -->
-            <div class="accordion-item">
-              <button type="button" class="accordion-header" data-accordion="registry-rights">
-                <span class="accordion-title">▼ 을구 (근저당권, 전세권 등)</span>
-              </button>
-              <div class="accordion-content hidden" id="accordion-registry-rights">
-                <div id="registry-field-group-rights" class="ocr-field-group"></div>
-              </div>
+            <div class="exception-card hidden" data-type="low-confidence-ocr">
+              <p>⚠ 일부 항목은 자동 인식이 어려워 확인이 필요합니다.</p>
             </div>
-          </div>
-
-          <!-- 다음 단계 버튼 -->
-          <div class="wizard-actions">
-            <button type="button" class="secondary-btn" id="step-2-prev-btn">이전</button>
-            <button type="button" class="primary-btn" id="step-2-next-btn">다음 단계: 계약서 검토</button>
-          </div>
-        </section>
-
-        <!-- Step 3: 계약서 업로드 -->
-        <section id="step-3-panel" class="wizard-step-container hidden" data-wizard-step="3">
-          <div class="panel-card">
-            <h3 class="panel-title">Step 3: 임대차 계약서 업로드</h3>
-            <p class="panel-description">이제 임대차 계약서 PDF를 업로드해주세요. 특약사항 분석을 진행합니다.</p>
-
-            <div class="upload-field">
-              <label for="file-input-contract">계약서 PDF 파일 선택</label>
-              <input type="file" id="file-input-contract" accept="application/pdf" />
-              <p class="field-hint">표준계약서 양식을 권장합니다</p>
+            <div class="exception-card neutral hidden" data-type="no-special-terms">
+              <p>이 계약서에는 별도의 특약사항이 기재되어 있지 않습니다.</p>
             </div>
-
-            <button type="button" class="primary-btn" id="contract-upload-submit-btn">계약서 업로드 및 분석</button>
-          </div>
-
-          <div class="wizard-actions">
-            <button type="button" class="secondary-btn" id="step-3-prev-btn">이전</button>
-          </div>
-        </section>
-
-        <!-- Step 4: 계약서 검토 -->
-        <section id="step-4-panel" class="wizard-step-container hidden" data-wizard-step="4">
-
-          <!-- 계약서 요약 -->
-          <div class="panel-card">
-            <h3 class="panel-title">계약서 요약</h3>
-            <div id="contract-summary-content"></div>
-          </div>
-
-          <!-- 필수 기재사항 확인 -->
-          <div class="panel-card">
-            <h3 class="panel-title">필수 기재사항 확인</h3>
-            <ul id="required-fields-list" class="checklist">
-              <li class="check-ok">✔ 계약기간</li>
-              <li class="check-ok">✔ 주소</li>
-              <li class="check-ok">✔ 임대료</li>
-            </ul>
-          </div>
-
-          <!-- 특약사항 검토 (Accordion) -->
-          <div class="panel-card">
-            <h3 class="panel-title">특약사항 검토</h3>
-            <div id="special-terms-accordion" class="accordion-container">
-              <!-- JavaScript로 동적 생성 -->
+            <div class="exception-card caution hidden" data-type="insufficient-basis-term">
+              <p>이 특약은 내용이 모호하여 위험도를 자동으로 판단하기 어렵습니다. 직접 확인이 필요합니다.</p>
             </div>
-          </div>
-
-          <!-- 계약서 OCR 결과 -->
-          <div class="panel-card">
-            <h3 class="panel-title">계약서 인식 결과 (확인·수정 가능)</h3>
-            <p class="field-group-hint">
-              특히 금액·날짜·특약사항은 인식 오류가 잦습니다. 원문 이미지를 함께 확인해주세요.
-            </p>
-            <div id="contract-field-group" class="ocr-field-group"></div>
-          </div>
-
-          <div class="wizard-actions">
-            <button type="button" class="secondary-btn" id="step-4-prev-btn">이전</button>
-            <button type="button" class="primary-btn" id="step-4-next-btn">다음 단계: 교차검증</button>
-          </div>
-        </section>
-
-        <!-- Step 5: 교차검증 -->
-        <section id="step-5-panel" class="wizard-step-container hidden" data-wizard-step="5">
-          <div class="panel-card">
-            <h3 class="panel-title">소유자·임대인 교차검증</h3>
-            <p class="field-group-hint">등기부등본과 계약서에서 인식된 값을 비교합니다. 다르면 직접 선택하거나 새로 입력해주세요.</p>
-            <div id="cross-check-field-group" class="ocr-field-group"></div>
-            <button type="button" class="secondary-btn" id="cross-check-btn">다시 확인</button>
-          </div>
-
-          <div class="wizard-actions">
-            <button type="button" class="secondary-btn" id="step-5-prev-btn">이전</button>
-            <button type="button" class="primary-btn" id="step-5-next-btn">검토 완료</button>
-          </div>
-        </section>
-
-        <!-- Step 6: 완료 -->
-        <section id="step-6-panel" class="wizard-step-container hidden" data-wizard-step="6">
-          <div class="panel-card completion-card">
-            <div class="completion-icon">✓</div>
-            <h3 class="panel-title">등기부등본·계약서 검토 완료!</h3>
-            <p class="panel-description">
-              분석이 모두 완료되었습니다. 우측 일정 관리에서 계약 진행 상황을 관리할 수 있습니다.<br/>
-              궁금한 사항은 아래 채팅창에서 질문해주세요.
-            </p>
-          </div>
-        </section>
-
-        <!-- 대화 내역 (모든 Step에서 공통 표시) -->
-        <div id="chat-history">
-          <div class="chat-message assistant">
-            <div class="chat-avatar">AI</div>
-            <div class="chat-bubble">
-              안녕하세요! 부동산 계약 도우미입니다. 먼저 <strong>등기부등본 PDF</strong>를 업로드해 주시면 분석을 시작할게요.
+            <div class="exception-card neutral hidden" data-type="lease-type-unknown">
+              <p>전세인지 월세인지 확인이 필요합니다. 계약 유형을 알려주시겠어요?</p>
             </div>
-          </div>
+            <div class="exception-card neutral hidden" data-type="out-of-scope-question">
+              <p>이 서비스는 등기부등본·임대차계약서 분석에 한정되어 있어 해당 질문에는 답변이 제한됩니다.</p>
+            </div>
+          </section>
+
         </div>
 
-        <!-- 예외 처리 카드 -->
-        <section id="exception-cards" aria-label="예외 상황 안내">
-          <div class="exception-card hidden" data-type="single-doc">
-            <p>⚠ 등기부등본과 계약서를 모두 업로드해야 소유자·임대인 교차검증이 가능합니다.</p>
-          </div>
-          <div class="exception-card hidden" data-type="low-confidence-ocr">
-            <p>⚠ 일부 항목은 자동 인식이 어려워 확인이 필요합니다.</p>
-          </div>
-          <div class="exception-card neutral hidden" data-type="no-special-terms">
-            <p>이 계약서에는 별도의 특약사항이 기재되어 있지 않습니다.</p>
-          </div>
-          <div class="exception-card caution hidden" data-type="insufficient-basis-term">
-            <p>이 특약은 내용이 모호하여 위험도를 자동으로 판단하기 어렵습니다. 직접 확인이 필요합니다.</p>
-          </div>
-          <div class="exception-card neutral hidden" data-type="lease-type-unknown">
-            <p>전세인지 월세인지 확인이 필요합니다. 계약 유형을 알려주시겠어요?</p>
-          </div>
-          <div class="exception-card neutral hidden" data-type="out-of-scope-question">
-            <p>이 서비스는 등기부등본·임대차계약서 분석에 한정되어 있어 해당 질문에는 답변이 제한됩니다.</p>
-          </div>
-        </section>
-
-      </div>
-
-      <!-- 입력창 -->
-      <div id="chat-input-area">
-        <textarea id="chat-input" placeholder="궁금한 점을 입력해 주세요" rows="1"></textarea>
-        <button type="button" id="chat-send-btn">전송</button>
-      </div>
+        <!-- 입력창 -->
+        <div id="chat-input-area">
+          <textarea id="chat-input" placeholder="궁금한 점을 입력해 주세요" rows="1"></textarea>
+          <button type="button" id="chat-send-btn">전송</button>
+        </div>
+      </section>
 
     </main>
-
-    <!-- ===================== 우측: 일정 관리 배너 (8단계) ===================== -->
-    <aside id="right-schedule-banner" aria-label="일정 관리">
-      <h3 class="panel-title">일정</h3>
-
-      <ul id="schedule-list">
-        <li class="schedule-item" data-step="1" data-schedule="house-hunting">
-          <button type="button" class="schedule-step-btn" data-step="1">
-            <span class="step-badge">STEP 1</span>
-            <span class="schedule-label">집 찾는 중</span>
-          </button>
-          <span class="schedule-date"></span>
-        </li>
-        <li class="schedule-item" data-step="2" data-schedule="registry-analysis">
-          <button type="button" class="schedule-step-btn" data-step="2">
-            <span class="step-badge">STEP 2</span>
-            <span class="schedule-label">등기부등본 업로드 및 분석</span>
-          </button>
-          <span class="schedule-date"></span>
-        </li>
-        <li class="schedule-item" data-step="3" data-schedule="contract-review">
-          <button type="button" class="schedule-step-btn" data-step="3">
-            <span class="step-badge">STEP 3</span>
-            <span class="schedule-label">계약서 검토</span>
-          </button>
-          <span class="schedule-date"></span>
-        </li>
-        <li class="schedule-item" data-step="4" data-schedule="contract-complete">
-          <button type="button" class="schedule-step-btn" data-step="4">
-            <span class="step-badge">STEP 4</span>
-            <span class="schedule-label">계약 완료, 입주 완료</span>
-          </button>
-          <span class="schedule-date"></span>
-        </li>
-        <li class="schedule-item" data-step="5" data-schedule="move-in-report">
-          <button type="button" class="schedule-step-btn" data-step="5">
-            <span class="step-badge">STEP 5</span>
-            <span class="schedule-label">전입신고 완료</span>
-          </button>
-          <span class="schedule-date"></span>
-        </li>
-        <li class="schedule-item" data-step="6" data-schedule="fixed-date">
-          <button type="button" class="schedule-step-btn" data-step="6">
-            <span class="step-badge">STEP 6</span>
-            <span class="schedule-label">확정일자 완료</span>
-          </button>
-          <span class="schedule-date"></span>
-        </li>
-        <li class="schedule-item" data-step="7" data-schedule="insurance">
-          <button type="button" class="schedule-step-btn" data-step="7">
-            <span class="step-badge">STEP 7</span>
-            <span class="schedule-label">보증보험 가입 완료</span>
-          </button>
-          <span class="schedule-date"></span>
-        </li>
-        <li class="schedule-item" data-step="8" data-schedule="contract-ending">
-          <button type="button" class="schedule-step-btn" data-step="8">
-            <span class="step-badge">STEP 8</span>
-            <span class="schedule-label">계약 종료 예정</span>
-          </button>
-          <span class="schedule-date"></span>
-        </li>
-      </ul>
-
-      <!-- 날짜 입력칸 -->
-      <div class="date-inputs">
-        <div class="date-field" data-step="3">
-          <label for="date-contract">계약일</label>
-          <input type="date" id="date-contract" />
-        </div>
-
-        <div class="date-field" data-step="4">
-          <label for="date-balance">잔금일</label>
-          <input type="date" id="date-balance" />
-        </div>
-        <div class="date-field" data-step="4">
-          <label for="input-actual-move-in-date">실제 입주일</label>
-          <input type="date" id="input-actual-move-in-date" />
-        </div>
-
-        <div class="date-field" data-step="5">
-          <label for="date-move-in-report">전입신고일</label>
-          <input type="date" id="date-move-in-report" />
-        </div>
-
-        <div class="date-field" data-step="6">
-          <label for="date-fixed-date">확정일자일</label>
-          <input type="date" id="date-fixed-date" />
-        </div>
-
-        <div class="date-field" data-step="7">
-          <label for="date-insurance-deadline">보증보험 가입기한</label>
-          <input type="date" id="date-insurance-deadline" />
-        </div>
-
-        <div class="date-field" data-step="8">
-          <label for="date-contract-end">계약 종료(예정)일</label>
-          <input type="date" id="date-contract-end" />
-        </div>
-      </div>
-
-      <p class="schedule-disclaimer">
-        일정 안내는 참고용이며, 정확한 기한은 관할 주민센터·등기소 등 공식 기관을 통해 반드시 확인하시기 바랍니다.
-      </p>
-    </aside>
 
   </div>
 
@@ -486,9 +460,9 @@
   <div id="stage-complete-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
       <p class="modal-icon">✔</p>
-      <p class="modal-message" id="stage-complete-message">계약 전 단계의 절차가 모두 완료되었습니다.</p>
-      <p class="modal-submessage">다음 단계(계약 중)로 이동하시겠습니까?</p>
-      <button type="button" class="primary-btn" id="stage-complete-confirm-btn">확인</button>
+      <p class="modal-message" id="stage-complete-message">현재 Phase의 절차가 모두 완료되었습니다.</p>
+      <p class="modal-submessage">다음 Phase로 이동하시겠습니까?</p>
+      <button type="button" class="btn btn-primary btn-block" id="stage-complete-confirm-btn">확인</button>
     </div>
   </div>
 
@@ -507,7 +481,7 @@
       </label>
 
       <div class="modal-actions">
-        <button type="button" class="secondary-btn" id="cancel-close-btn">취소</button>
+        <button type="button" class="btn btn-secondary" id="cancel-close-btn">취소</button>
         <button type="button" class="danger-btn" id="cancel-confirm-btn" disabled>확인</button>
       </div>
     </div>
@@ -523,7 +497,7 @@
         입주가 완료되었습니다.<br />
         모든 계약 절차가 정상적으로 종료되었습니다.
       </p>
-      <button type="button" class="primary-btn" id="final-complete-confirm-btn">확인</button>
+      <button type="button" class="btn btn-primary btn-block" id="final-complete-confirm-btn">확인</button>
     </div>
   </div>
 
