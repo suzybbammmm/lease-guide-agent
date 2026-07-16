@@ -272,51 +272,61 @@ button {
 
 /* 문서 업로드 패널 */
 
+/* 입력 필드 전체 영역 */
 .upload-field {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 24px;
 }
 
+/* 라벨 스타일 */
 .upload-field label {
-  flex-basis: 100%;
-  font-size: 13px;
+  display: block;
+  margin-bottom: 10px;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--color-text);
+  color: #1f2937;
+  letter-spacing: -0.01em;
 }
 
-.upload-field input[type="file"],
-.upload-field input[type="number"] {
-  flex: 1;
-  min-width: 160px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-btn);
-  font-size: 13px;
+/* 파일 입력 */
+.upload-field input[type="file"] {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 10px;
+  font-size: 14px;
+  background: #ffffff;
+  transition: all 0.2s ease;
+}
+
+.upload-field input[type="file"]:hover {
+  border-color: #d1d5db;
+}
+
+.upload-field input[type="file"]:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
 }
 
 .field-hint {
-  flex-basis: 100%;
-  margin: 4px 0 0 0;
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-
-.field-unit {
+  margin: 8px 0 0 0;
   font-size: 13px;
-  color: var(--color-text-muted);
+  color: #6b7280;
+  line-height: 1.5;
 }
 
+/* 필수 표시 */
 .required-mark {
-  color: var(--color-danger);
-  font-weight: 500;
+  color: #ef4444;
+  font-weight: 700;
+  margin-left: 4px;
 }
 
+/* 선택 표시 */
 .optional-mark {
-  color: var(--color-text-muted);
+  color: #9ca3af;
   font-weight: 500;
+  margin-left: 4px;
 }
 
 .primary-btn {
@@ -886,19 +896,63 @@ button {
 
 /* 시세/선순위 금액 입력 */
 .input-with-unit {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  position: relative;
+  width: 100%;
 }
 
 .input-with-unit input {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
+  height: 54px;
+  padding: 0 60px 0 18px;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 12px;
+  background: #ffffff;
+  font-size: 16px;
+  font-weight: 500;
+  color: #111827;
+  box-sizing: border-box;
+  transition: all 0.2s ease;
+}
+
+.input-with-unit input::placeholder {
+  color: #9ca3af;
+  font-weight: 400;
+}
+
+.input-with-unit input:hover {
+  border-color: #d1d5db;
+  background: #f9fafb;
+}
+
+.input-with-unit input:focus {
+  outline: none;
+  border-color: #2563eb;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
 }
 
 .input-with-unit .field-unit {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #6b7280;
+  font-size: 15px;
+  font-weight: 600;
   pointer-events: none;
-  flex-shrink: 0;
+}
+
+/* 숫자 입력 화살표 제거 */
+.input-with-unit input::-webkit-outer-spin-button,
+.input-with-unit input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.input-with-unit input[type="text"],
+.input-with-unit input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
 }
 
 /* 레이아웃 조정 */

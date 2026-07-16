@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="static/style.css" />
+<link rel="stylesheet" href="static/style.css?v=2" />
 </head>
 <body>
 
@@ -171,10 +171,10 @@
                 <!-- 등기부등본 OCR 결과 (Accordion) -->
                 <div class="card">
                   <h3 class="card-title" style="font-size: 20px; font-weight: 700;">등기부등본 인식 결과</h3>
-                  <p class="field-group-hint">
+                  <!-- <p class="field-group-hint">
                     자동 인식 신뢰도가 낮은 항목은 <span class="legend-swatch needs-review-swatch"></span>노란색 배경으로 표시됩니다.
                     압류·근저당 등 위험 항목은 직접 확인해주세요.
-                  </p>
+                  </p> -->
 
                   <div style="margin-bottom: 24px;">
                     <h4 style="font-size: 18px; font-weight: 600; margin-bottom: 12px; color: #1F2937;">표제부 (건물의 표시)</h4>
@@ -233,20 +233,6 @@
                 </div>
               </section>
 
-            </div>
-
-            <!-- 우측: AI 종합 위험도 게이지 -->
-            <div class="phase-side-col">
-              <div class="card">
-                <p class="card-title">AI 종합 위험도</p>
-                <div class="risk-gauge" id="phase1-risk-gauge">
-                  <span class="risk-gauge-label">종합 위험도</span>
-                  <span class="risk-gauge-value" id="phase1-risk-gauge-value">분석 대기</span>
-                </div>
-                <p class="panel-description" id="phase1-risk-gauge-note">등기부등본을 업로드하면 AI가 종합 위험도를 판단해드려요.</p>
-              </div>
-              <button type="button" class="btn btn-primary btn-block" id="phase1-to-phase2-btn">계약서 분석으로 이동</button>
-              <button type="button" class="btn btn-secondary btn-block" id="phase1-detail-report-btn">상세 리포트 보기</button>
             </div>
           </div>
         </section>

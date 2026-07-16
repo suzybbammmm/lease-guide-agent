@@ -299,7 +299,9 @@
 
     // 3) 계약서 요약 (contract_summary) - 채팅창에 AI 응답 형태로 표시
     if (data.contract_summary) {
-      appendChatBubble("assistant", escapeHtml(data.contract_summary));
+      // 줄바꿈 문자를 <br>로 변환하여 표시
+      const formattedSummary = escapeHtml(data.contract_summary).replace(/\n/g, '<br>');
+      appendChatBubble("assistant", formattedSummary);
     }
 
     // 4) 필수 기재사항 누락 안내 (missing_fields)
@@ -1359,7 +1361,9 @@
     // 계약서 요약
     const summaryEl = document.getElementById('contract-summary-content');
     if (summaryEl && data.contract_summary) {
-      summaryEl.innerHTML = '<p>' + escapeHtml(data.contract_summary) + '</p>';
+      // 줄바꿈 문자를 <br>로 변환하여 표시
+      const formattedSummary = escapeHtml(data.contract_summary).replace(/\n/g, '<br>');
+      summaryEl.innerHTML = '<p style="line-height: 1.8;">' + formattedSummary + '</p>';
     }
 
     // 필수 기재사항

@@ -70,21 +70,39 @@ def summarize_registry_ocr(registry_text: str) -> dict:
             "glossary_terms": []
         }
 
-    prompt = f"""아래는 등기부등본 OCR 원문이야. 사회초년생이 쉽게 이해할 수 있도록 핵심 내용만 간결하게 정리해줘.
+    prompt = f"""아래는 등기부등본 OCR 원문이야.
+너는 사회초년생을 위한 임대차 계약 도우미야.
+사용자가 부동산이나 법률 지식이 거의 없다고 가정하고, 등기부등본의 핵심 내용을 쉽고 친근하게 설명해줘.
+모든 항목은 단순 나열하지 말고 자연스러운 문장으로 작성해줘.
 
 [정리 규칙]
-1. 표제부: 소재지, 건물 종류, 면적만 추출
-2. 갑구: 소유자 이름, 주민번호 앞자리, 취득일만 추출
-3. 을구: 근저당권/전세권/압류 여부와 금액만 추출
-4. 불필요한 등기 접수번호, 법률 용어는 제외
-5. 각 섹션은 2-3줄 이내로 요약
-6. 금액은 "6,000만원" 형식으로 표시
+1. 표제부
+- 소재지, 건물 종류, 면적만 정리
+- 예시:
+  "이 부동산은 서울특별시 강남구 역삼동에 위치한 다세대주택 401호입니다. 전유면적은 45.30㎡입니다."
+2. 갑구
+- 현재 소유자 정보만 정리
+- 소유자 이름, 주민등록번호 앞 6자리, 취득일 포함
+- 예시:
+  "현재 등기상 소유자는 홍길동님(800101)이며, 2020년 5월 12일에 소유권을 취득했습니다."
+3. 을구
+- 근저당권, 전세권, 압류, 가압류 등 주요 권리관계만 설명
+- 금액은 보기 쉽게 표시
+- 권리관계가 있다면 초보자도 이해할 수 있도록 한 문장 정도의 쉬운 설명 추가
+- 예시:
+  "신한은행 명의로 8,000만원의 근저당권이 설정되어 있습니다. 이는 해당 부동산을 담보로 한 대출과 관련된 권리입니다."
+- 권리관계가 없다면:
+  "현재 을구에 등록된 주요 권리관계는 확인되지 않습니다."
+4. 접수번호, 순위번호, 등기원인번호 등 복잡한 행정 정보는 제외
+5. 어려운 법률 용어를 그대로 나열하지 말고 일반인이 이해하기 쉬운 표현 사용
+6. 과도하게 위험하다고 판단하거나 법률적 결론을 내리지 말고, 등기부등본에 기재된 사실만 설명
+7. 각 항목은 2~3문장 이내로 간결하게 작성
 
 반환 형식 (JSON만):
 {{
-  "title_summary": "표제부 요약 (예: 부산광역시 금정구 장전동 418-32, 다가구주택 302호, 전유면적 21.50㎡)",
-  "gap_summary": "갑구 요약 (예: 소유자 박성호(720315), 2021년 3월 18일 소유권 취득)",
-  "eul_summary": "을구 요약 (예: 근저당권 설정 6,000만원(국민은행), 2021년 3월 20일 설정)"
+  "title_summary": "표제부 요약 (예: 이 부동산은 서울특별시 강남구 역삼동에 위치한 다세대주택 401호입니다. 전유면적은 45.30㎡입니다.)",
+  "gap_summary": "갑구 요약 (예: 현재 등기상 소유자는 홍길동님(800101)이며, 2020년 5월 12일에 소유권을 취득했습니다.)",
+  "eul_summary": "을구 요약 (예: 신한은행 명의로 8,000만원의 근저당권이 설정되어 있습니다.)"
 }}
 
 등기부등본 원문:
@@ -379,50 +397,99 @@ def check_required_fields(state: ContractState) -> ContractState:
 # ---------------------------------------------------------------------------
 def summarize_contract(state: ContractState) -> ContractState:
     """
-    보증금, 월세, 계약기간, 전세/월세 유형을 추출해 한 문장으로 쉽게 요약한다.
-    추출 실패 항목은 "확인 어려움"으로 표기 후 문장에서 생략한다.
+    계약서를 사회초년생이 이해하기 쉽게 요약한다.
+    핵심 정보 추출 + 한 줄 요약 + 쉬운 설명 + 확인사항 제공.
     """
     raw_text = state.get("raw_text", "")
 
-    prompt = f"""아래 계약서 텍스트에서 다음 정보를 추출해줘: 보증금, 월세, 계약기간, 전세/월세 유형.
-추출이 안 되는 항목은 값에 "확인 어려움"이라고 적어줘.
+    prompt = f"""당신은 사회초년생을 위한 임대차 계약 가이드입니다.
+
+아래 계약서 텍스트를 읽고 계약의 핵심 내용을 처음 집을 구하는 사람도 이해할 수 있도록 정리해주세요.
+
+반드시 아래 정보를 추출하세요.
+- 계약 유형 (전세/월세)
+- 보증금
+- 월세
+- 계약기간
+
+추출이 어려운 항목은 "확인 어려움"으로 작성하세요.
+
+그리고 사회초년생이 이해하기 쉽도록 아래 내용을 함께 작성하세요.
+
+1. 한 줄 요약
+예시:
+"이 계약서는 보증금 2억 3천만원, 계약기간 2년의 전세 계약이에요."
+
+2. 쉬운 설명
+- 전세인지 월세인지 쉽게 설명
+- 계약기간이 일반적인 수준인지 간단히 설명
+- 월세가 없는 경우 "매달 월세를 내지 않는 계약이에요."처럼 설명
+
+3. 계약 전 확인하면 좋은 사항
+계약 내용에 맞게 2~4개 정도로, 항목 형식으로 한줄씩 띄워서 작성하세요.
+
+예시:
+- 계약서의 임대인과 등기부등본 소유자가 같은지 확인하세요.
+- 계약서 주소와 등기부등본 주소가 일치하는지 확인하세요.
+- 계약금 송금 전 근저당 여부를 확인하세요.
+- 계약 후에는 전입신고와 확정일자를 받아야 보증금을 보호받을 수 있어요.
+- 전세라면 전세보증금 반환보증 가입 가능 여부도 확인해보세요.
 
 반환 형식 (JSON만):
 {{
-  "deposit": "보증금 (예: 2억원)" 또는 "확인 어려움",
-  "monthly_rent": "월세 (예: 50만원)" 또는 "확인 어려움" (전세면 "해당없음"),
+  "contract_type": "전세" 또는 "월세" 또는 "확인 어려움",
+  "deposit": "보증금 (예: 2억 3천만원)" 또는 "확인 어려움",
+  "monthly_rent": "월세 (예: 50만원)" 또는 "해당없음" 또는 "확인 어려움",
   "period": "계약기간 (예: 2년)" 또는 "확인 어려움",
-  "type": "전세" 또는 "월세" 또는 "확인 어려움"
+  "summary": "한 줄 요약 (예: 이 계약서는 보증금 2억 3천만원, 계약기간 2년의 전세 계약이에요.)",
+  "easy_explanation": "쉬운 설명 (2-3문장)",
+  "checklist": ["확인사항1", "확인사항2", "확인사항3"]
 }}
 
-텍스트:
+계약서 텍스트:
 {raw_text}
 """
     response_text = _invoke_llm(prompt)
     parsed = _extract_json(response_text) or {}
 
-    deposit = parsed.get("deposit", "확인 어려움")
-    monthly_rent = parsed.get("monthly_rent", "확인 어려움")
-    period = parsed.get("period", "확인 어려움")
-    contract_type = parsed.get("type", "확인 어려움")
-
-    # 확인 어려운 항목은 요약 문장에서 생략
-    parts = []
-    if deposit != "확인 어려움":
-        parts.append(f"보증금 {deposit}")
-    if contract_type == "월세" and monthly_rent not in ("확인 어려움", "해당없음"):
-        parts.append(f"월세 {monthly_rent}")
-    if period != "확인 어려움":
-        parts.append(f"계약기간 {period}")
-
-    type_phrase = f"{contract_type} 계약" if contract_type != "확인 어려움" else "계약"
-
-    if parts:
-        summary = f"이 계약서는 {', '.join(parts)}의 {type_phrase}이에요."
+    # 요약문 생성 (새 형식 우선, 없으면 기존 방식으로 폴백)
+    if "summary" in parsed and parsed["summary"]:
+        summary = parsed["summary"]
     else:
-        summary = "계약서에서 핵심 정보를 확인하기 어려워요. 원문을 직접 확인해주세요."
+        # 폴백: 기존 방식으로 요약문 생성
+        deposit = parsed.get("deposit", "확인 어려움")
+        monthly_rent = parsed.get("monthly_rent", "확인 어려움")
+        period = parsed.get("period", "확인 어려움")
+        contract_type = parsed.get("contract_type", "확인 어려움")
 
-    state["contract_summary"] = summary
+        parts = []
+        if deposit != "확인 어려움":
+            parts.append(f"보증금 {deposit}")
+        if contract_type == "월세" and monthly_rent not in ("확인 어려움", "해당없음"):
+            parts.append(f"월세 {monthly_rent}")
+        if period != "확인 어려움":
+            parts.append(f"계약기간 {period}")
+
+        type_phrase = f"{contract_type} 계약" if contract_type != "확인 어려움" else "계약"
+
+        if parts:
+            summary = f"이 계약서는 {', '.join(parts)}의 {type_phrase}이에요."
+        else:
+            summary = "계약서에서 핵심 정보를 확인하기 어려워요. 원문을 직접 확인해주세요."
+
+    # 추가 정보 포함 (쉬운 설명 + 체크리스트)
+    easy_explanation = parsed.get("easy_explanation", "")
+    checklist = parsed.get("checklist", [])
+
+    # 전체 요약문 조합
+    full_summary = summary
+    if easy_explanation:
+        full_summary += f"\n\n{easy_explanation}"
+    if checklist:
+        # "계약 전 확인사항:" 뒤에 빈 줄 추가, 각 항목 사이에도 빈 줄 추가
+        full_summary += "\n\n계약 전 확인사항:\n\n" + "\n\n".join([f"• {item}" for item in checklist])
+
+    state["contract_summary"] = full_summary
     return state
 
 

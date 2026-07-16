@@ -20,12 +20,19 @@ POPPLER_PATH = os.getenv("POPPLER_PATH")  # poppler bin 폴더 (PATH 미등록 �
 CONFIDENCE_THRESHOLD = 0.7
 
 
-def extract_text_from_pdf(file_path: str) -> Dict:
+def get_pdf_page_count(pdf_path: str) -> int:
+    """PDF 총 페이지 수 반환"""
+    images = convert_from_path(pdf_path, dpi=72, poppler_path=POPPLER_PATH)
+    return len(images)
+
+
+def extract_text_from_pdf(file_path: str, max_pages: int = 4) -> Dict:
     """
-    PDF 파일에서 텍스트와 신뢰도 정보를 추출합니다 (MVP 전용).
+    PDF 파일에서 텍스트와 신뢰도 정보를 추출합니다 (전체 페이지 지원).
 
     Args:
         file_path: PDF 파일 경로
+        max_pages: 최대 처리 페이지 수 (기본 4페이지, 계약서 보통 4페이지)
 
     Returns:
         {
@@ -60,28 +67,41 @@ def extract_text_from_pdf(file_path: str) -> Dict:
         }
 
     try:
-        # 4. PDF를 이미지로 변환 후 base64 인코딩
-        print(f"📄 PDF 변환 중: {file_path}")
-        image_b64 = _pdf_to_base64(file_path)
+        # 4. PDF 페이지 수 확인
+        total_pages = get_pdf_page_count(file_path)
+        pages_to_process = min(total_pages, max_pages)
+        print(f"📄 PDF 전체 {total_pages}페이지 중 {pages_to_process}페이지 처리")
 
-        # 5. CLOVA OCR API 호출
-        print("🔍 OCR 처리 중...")
-        ocr_result = _call_clova_ocr(image_b64)
+        all_text = []
+        all_fields = []
 
-        # 6. 응답 검증
-        if "images" not in ocr_result:
-            return {
-                "error": "OCR 서버 응답 형식이 올바르지 않습니다."
-            }
+        # 5. 각 페이지 OCR 처리
+        for page_num in range(pages_to_process):
+            print(f"🔍 페이지 {page_num + 1}/{pages_to_process} OCR 처리 중...")
 
-        # 7. 텍스트 및 신뢰도 추출
-        full_text, fields = _extract_text_and_confidence(ocr_result)
+            # PDF를 이미지로 변환 후 base64 인코딩
+            image_b64 = _pdf_to_base64(file_path, page=page_num)
 
-        print(f"✅ OCR 완료: {len(fields)}개 필드 추출")
+            # CLOVA OCR API 호출
+            ocr_result = _call_clova_ocr(image_b64)
+
+            # 응답 검증
+            if "images" not in ocr_result:
+                print(f"⚠️ 페이지 {page_num + 1} OCR 실패")
+                continue
+
+            # 텍스트 및 신뢰도 추출
+            page_text, page_fields = _extract_text_and_confidence(ocr_result)
+            all_text.append(page_text)
+            all_fields.extend(page_fields)
+
+        # 6. 전체 텍스트 결합
+        full_text = "\n\n".join(all_text)
+        print(f"✅ OCR 완료: 총 {len(all_fields)}개 필드 추출")
 
         return {
             "full_text": full_text,
-            "fields": fields
+            "fields": all_fields
         }
 
     except requests.exceptions.RequestException as e:
@@ -211,11 +231,6 @@ def _extract_text_and_confidence(ocr_result: Dict) -> tuple:
 # ============================================
 # 테스트용 헬퍼 함수 (개발 단계에서만 사용)
 # ============================================
-
-def get_pdf_page_count(pdf_path: str) -> int:
-    """PDF 총 페이지 수 반환 (테스트용)"""
-    images = convert_from_path(pdf_path, dpi=72, poppler_path=POPPLER_PATH)
-    return len(images)
 
 
 def process_all_pages(pdf_path: str, output_path: str):

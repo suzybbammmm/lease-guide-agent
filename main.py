@@ -2,6 +2,7 @@
 # A담당. 엔드포인트 7개, F-1~F-10 전부 여기로 라우팅됨
 
 import os
+import re
 import shutil
 from typing import Optional
 from dotenv import load_dotenv
@@ -187,6 +188,97 @@ async def analyze_contract(
         low_conf_fields += _collect_low_confidence_fields(registry_result["ocr_result"])
         registry_ocr = registry_result["ocr_result"]  # OCR 원시 데이터 저장
 
+        # 디버깅: 등기부등본 OCR 텍스트 출력
+        print("=" * 80)
+        print("[등기부등본 OCR 추출 결과]")
+        print("=" * 80)
+        print(registry_result["ocr_result"]["full_text"])
+        print("=" * 80)
+
+        # 디버깅: 주요 정보 추출 시도
+        reg_text = registry_result["ocr_result"]["full_text"]
+
+        print("\n[주요 정보 추출 결과]")
+        print("-" * 80)
+
+        # 주소 추출 (우선순위: 시도명 직접 매칭 > 레이블 기반)
+        print("\n[주소 추출 시도]")
+        address_patterns = [
+            # 패턴 1: 시도명으로 시작하는 주소 직접 추출 (가장 우선, 호 있음)
+            r"((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^【\n]*?\d+호)",
+            # 패턴 2: 시도명으로 시작하는 지번 주소 (호 없음, 단독주택/빌라)
+            r"((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)특별시|광역시|도\s+\S+(?:시|군|구)\s+\S+(?:동|읍|면|로|길)\s+\d+(?:-\d+)?)",
+            # 패턴 3: 소재지 레이블 후 주소 (호 있음)
+            r"(?:소재지번|소재지|지번)[:\s]*([^)]*?\d+호)",
+            # 패턴 4: 도로명주소 레이블
+            r"(?:도로명주소)[:\s)]*([^)]*?(?:\d+호|\d+-\d+))",
+        ]
+
+        address_found = False
+        for i, pattern in enumerate(address_patterns, 1):
+            print(f"패턴 {i} 시도 중...")
+            match = re.search(pattern, reg_text)
+            if match:
+                addr = match.group(1).strip()
+                print(f"  ✓ 매칭됨: {addr[:80]}..." if len(addr) > 80 else f"  ✓ 매칭됨: {addr}")
+
+                # 추가 정제 1: 불필요한 내용 제거
+                addr_before = addr
+                addr = re.sub(r'\s*(?:【|전유부분|토\s*지|건\s*물|지목|면적|구조|용도|내\s*역|건물번호|및).*', '', addr)
+                if addr != addr_before:
+                    print(f"  → 정제 1단계 (건물 정보 제거): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 1단계: {addr}")
+
+                # 추가 정제 2: 레이블 제거
+                addr_before = addr
+                addr = re.sub(r'^.*?(?:주민등록번호|성\s*명|주\s*소|소유자)\s*', '', addr)
+                if addr != addr_before:
+                    print(f"  → 정제 2단계 (레이블 제거): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 2단계: {addr}")
+
+                # 추가 정제 3: 시도 이름으로 시작하도록 정리
+                addr_match = re.search(r'((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주).*)', addr)
+                if addr_match:
+                    addr = addr_match.group(1).strip()
+                    print(f"  → 정제 3단계 (시도명부터): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 3단계: {addr}")
+
+                # 검증: 주소가 너무 짧거나 이상한 단어만 남으면 무효
+                invalid_words = ['및', '건물', '내역', '번호', '표시']
+                if len(addr) < 10 or addr in invalid_words or not any(c.isdigit() for c in addr):
+                    print(f"  ✗ 검증 실패: 유효하지 않은 주소 ({addr})")
+                    continue
+
+                print(f"\n📍 최종 소재지: {addr}")
+                address_found = True
+                break
+            else:
+                print(f"  ✗ 매칭 실패")
+
+        if not address_found:
+            print("⚠️  주소 추출 실패 - 모든 패턴이 매칭되지 않았습니다.")
+
+        # 소유자 이름 추출
+        owner_patterns = [
+            r"소유자[:\s]*([가-힣]{2,4})",
+            r"성명[:\s]*([가-힣]{2,4})",
+        ]
+        for pattern in owner_patterns:
+            match = re.search(pattern, reg_text)
+            if match:
+                print(f"👤 소유자: {match.group(1)}")
+                break
+
+        # 채권최고액 추출
+        mortgage_patterns = [
+            r"채권최고액[:\s]*금?\s*([0-9,]+)\s*원",
+            r"채권최고액[:\s]*([0-9,]+)",
+        ]
+        for pattern in mortgage_patterns:
+            match = re.search(pattern, reg_text)
+            if match:
+                print(f"⚠️ 채권최고액: {match.group(1)}원")
+                break
+
+        print("-" * 80 + "\n")
+
         # 등기부등본 LLM 요약 생성
         registry_summary = summarize_registry_ocr(registry_result["ocr_result"]["full_text"])
     else:
@@ -202,6 +294,139 @@ async def analyze_contract(
         combined_texts.append(contract_result["ocr_result"]["full_text"])
         low_conf_fields += _collect_low_confidence_fields(contract_result["ocr_result"])
         contract_ocr = contract_result["ocr_result"]  # OCR 원시 데이터 저장
+
+        # 디버깅: 계약서 OCR 텍스트 출력
+        print("=" * 80)
+        print("[계약서 OCR 추출 결과]")
+        print("=" * 80)
+        print(contract_result["ocr_result"]["full_text"])
+        print("=" * 80)
+
+        # 디버깅: 주요 정보 추출 시도
+        text = contract_result["ocr_result"]["full_text"]
+
+        print("\n[주요 정보 추출 결과]")
+        print("-" * 80)
+
+        # 주소 추출 (우선순위: 시도명 직접 매칭 > 레이블 기반)
+        print("\n[주소 추출 시도]")
+        address_patterns = [
+            # 패턴 1: 시도명으로 시작하는 주소 직접 추출 (가장 우선, 호 있음)
+            r"((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^【\n]*?\d+호)",
+            # 패턴 2: 시도명으로 시작하는 지번 주소 (호 없음, 단독주택/빌라)
+            r"((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)특별시|광역시|도\s+\S+(?:시|군|구)\s+\S+(?:동|읍|면|로|길)\s+\d+(?:-\d+)?)",
+            # 패턴 3: 소재지 레이블 후 주소
+            r"(?:소재지|주소|부동산의?\s*표시)[:\s]*([^)]*?(?:\d+호|\d+-\d+))",
+            # 패턴 4: 도로명주소/지번주소 레이블
+            r"(?:도로명주소|지번주소)[:\s)]*([^)]*?(?:\d+호|\d+-\d+))",
+        ]
+
+        address_found = False
+        for i, pattern in enumerate(address_patterns, 1):
+            print(f"패턴 {i} 시도 중...")
+            match = re.search(pattern, text)
+            if match:
+                addr = match.group(1).strip()
+                print(f"  ✓ 매칭됨: {addr[:80]}..." if len(addr) > 80 else f"  ✓ 매칭됨: {addr}")
+
+                # 추가 정제 1: 불필요한 내용 제거
+                addr_before = addr
+                addr = re.sub(r'\s*(?:토\s*지|건\s*물|지목|면적|구조|용도|임차할|내\s*역|건물번호|및).*', '', addr)
+                if addr != addr_before:
+                    print(f"  → 정제 1단계 (건물 정보 제거): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 1단계: {addr}")
+
+                # 추가 정제 2: 레이블 제거
+                addr_before = addr
+                addr = re.sub(r'^.*?(?:주민등록번호|성\s*명|주\s*소|임차인|임대인|소유자)\s*', '', addr)
+                if addr != addr_before:
+                    print(f"  → 정제 2단계 (레이블 제거): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 2단계: {addr}")
+
+                # 추가 정제 3: 시도 이름으로 시작하도록 정리
+                addr_match = re.search(r'((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주).*)', addr)
+                if addr_match:
+                    addr = addr_match.group(1).strip()
+                    print(f"  → 정제 3단계 (시도명부터): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 3단계: {addr}")
+
+                # 검증: 주소가 너무 짧거나 이상한 단어만 남으면 무효
+                invalid_words = ['및', '건물', '내역', '번호', '표시']
+                if len(addr) < 10 or addr in invalid_words or not any(c.isdigit() for c in addr):
+                    print(f"  ✗ 검증 실패: 유효하지 않은 주소 ({addr})")
+                    continue
+
+                print(f"\n📍 최종 주소: {addr}")
+                address_found = True
+                break
+            else:
+                print(f"  ✗ 매칭 실패")
+
+        if not address_found:
+            print("⚠️  주소 추출 실패 - 모든 패턴이 매칭되지 않았습니다.")
+
+        # 계약 기간 추출 (개선: 시작일/종료일 다양한 형식 대응)
+        period_patterns = [
+            # 패턴 1: 시작일 ~ 종료일 명시
+            r"(?:계약기간|임대차기간)[:\s]*(\d{4})[년\s.-]+(\d{1,2})[월\s.-]+(\d{1,2})일?\s*(?:부터|~|-)?\s*(\d{4})[년\s.-]+(\d{1,2})[월\s.-]+(\d{1,2})일?",
+            # 패턴 2: "인도일로부터 ~ 종료일까지" (시작일 = 잔금일)
+            r"(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일까지 임차인에게 인도하고[^0-9]*?(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일까지",
+            # 패턴 3: 종료일만 명시된 경우
+            r"임대차기간[^0-9]*?(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일까지",
+        ]
+        start_date = None
+        end_date = None
+
+        for i, pattern in enumerate(period_patterns):
+            match = re.search(pattern, text)
+            if match:
+                groups = match.groups()
+                if i == 0 and len(groups) >= 6:  # 패턴 1
+                    print(f"📅 계약기간: {groups[0]}.{groups[1]}.{groups[2]} ~ {groups[3]}.{groups[4]}.{groups[5]}")
+                    break
+                elif i == 1 and len(groups) >= 6:  # 패턴 2
+                    print(f"📅 인도일: {groups[0]}.{groups[1]}.{groups[2]} / 종료일: {groups[3]}.{groups[4]}.{groups[5]}")
+                    break
+                elif i == 2 and len(groups) >= 3:  # 패턴 3
+                    print(f"📅 계약종료일: {groups[0]}.{groups[1]}.{groups[2]}")
+                    break
+
+        # 보증금 추출 (개선: 괄호 안 금액 우선, 한글 금액도 대응)
+        deposit_patterns = [
+            r"보증금[^0-9]*?\(₩\s*([0-9,]+)\)",  # 괄호 안 숫자 우선 (가장 정확)
+            r"보증금[:\s]*금\s*([0-9,]+)\s*원",
+            r"보증금[:\s]*([0-9,]+)\s*원",
+        ]
+        for pattern in deposit_patterns:
+            match = re.search(pattern, text)
+            if match:
+                print(f"💰 보증금: {match.group(1)}원")
+                break
+
+        # 월세 추출 (개선: "해당 없음" 체크)
+        if re.search(r"차임\s*\(월세\)\s*해당\s*없음", text):
+            print(f"💵 월세: 0원 (전세)")
+        else:
+            rent_patterns = [
+                r"차임\s*\(월세\)[^0-9]*?\(₩\s*([0-9,]+)\)",  # 괄호 안 숫자
+                r"(?:월세|차임)[:\s]*금\s*([0-9,]+)\s*원",
+                r"(?:월세|차임)[:\s]*([0-9,]+)\s*원",
+            ]
+            for pattern in rent_patterns:
+                match = re.search(pattern, text)
+                if match:
+                    print(f"💵 월세: {match.group(1)}원")
+                    break
+
+        # 특약사항 추출 (간단한 확인)
+        special_match = re.search(r"특약(?:사항)?[:：\s]*([\s\S]{0,200})", text)
+        if special_match:
+            special_text = special_match.group(1).strip()
+            if special_text and len(special_text) > 10:
+                print(f"📝 특약사항: {special_text[:100]}{'...' if len(special_text) > 100 else ''}")
+            else:
+                print(f"📝 특약사항: (특약 없음 또는 다음 페이지)")
+        else:
+            print(f"📝 특약사항: (특약란 미발견 - OCR 다음 페이지 필요)")
+
+        print("-" * 80 + "\n")
     else:
         state["contract_text"] = ""
         state["contract_uploaded"] = False
