@@ -858,3 +858,135 @@ def detect_stage_transition(message: str, current_stage: str) -> Optional[str]:
         return next_stage
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# [DAY2 신규] 보증보험 가입예상 (규칙 기반 판정)
+# ---------------------------------------------------------------------------
+def estimate_guarantee_insurance(state: ContractState) -> dict:
+    """
+    전세보증보험 가입 가능성을 규칙 기반으로 예상합니다.
+
+    ⚠️ 주의: 이 판정은 참고용일 뿐이며, 실제 보험 가입 가능 여부는 보증기관의
+    심사 결과에 따라 달라질 수 있습니다. 반드시 보증기관에 직접 확인하세요.
+
+    판정 기준 (4가지 항목):
+    1. 압류/가압류 감지 여부 (seizure_detected)
+    2. 근저당권 설정 여부 (registry_data.max_claim_amount)
+    3. 위반건축물 여부 (building_data.is_violation_building)
+    4. 소유자 일치 여부 (cross_check_result)
+
+    Returns:
+        {
+            "insurance_level": "높음" | "보통" | "낮음",
+            "reasons": ["항목1", "항목2", ...],
+            "notice": "보증기관 직접 확인 필요 고지문"
+        }
+    """
+    reasons = []
+    risk_count = 0
+
+    # 1. 압류/가압류 확인
+    seizure_detected = state.get("seizure_detected", False)
+    if seizure_detected:
+        reasons.append("압류 또는 가압류가 감지되었습니다")
+        risk_count += 2  # 압류는 심각한 위험 요소
+
+    # 2. 근저당권 확인
+    registry_data = state.get("registry_data")
+    if registry_data:
+        max_claim_amount = registry_data.get("max_claim_amount", 0.0)
+        if max_claim_amount > 0:
+            reasons.append(f"근저당권이 설정되어 있습니다 (채권최고액: {max_claim_amount:,.0f}만원)")
+            risk_count += 1
+
+    # 3. 위반건축물 확인
+    building_data = state.get("building_data")
+    if building_data and building_data.get("is_violation_building"):
+        reasons.append("위반건축물로 등재되어 있습니다")
+        risk_count += 2  # 위반건축물도 심각한 위험 요소
+
+    # 4. 소유자 일치 확인
+    cross_check_result = state.get("cross_check_result", "")
+    if "불일치" in cross_check_result or "다릅니다" in cross_check_result:
+        reasons.append("등기부등본 소유자와 계약서 임대인이 일치하지 않습니다")
+        risk_count += 1
+
+    # 판정
+    if risk_count >= 3:
+        insurance_level = "낮음"
+    elif risk_count >= 1:
+        insurance_level = "보통"
+    else:
+        insurance_level = "높음"
+        if not reasons:
+            reasons.append("주요 위험 요소가 확인되지 않았습니다")
+
+    notice = (
+        "⚠️ 이 판정은 참고용입니다. 실제 보증보험 가입 가능 여부는 "
+        "HUG(주택도시보증공사), SGI서울보증, HF한국주택금융공사 등 보증기관의 "
+        "심사 결과에 따라 달라질 수 있으므로 반드시 직접 확인하시기 바랍니다."
+    )
+
+    return {
+        "insurance_level": insurance_level,
+        "reasons": reasons,
+        "notice": notice
+    }
+
+
+# ---------------------------------------------------------------------------
+# [DAY2 신규] AI 최종 종합의견 생성 (LLM 기반)
+# ---------------------------------------------------------------------------
+def generate_final_opinion(state: ContractState) -> str:
+    """
+    계약 전체 분석 결과를 바탕으로 AI의 최종 종합의견을 생성합니다.
+
+    구성 순서:
+    1. 확인된 사실 요약 (객관적 데이터)
+    2. 주의사항 안내
+    3. 다음 행동 제안
+
+    Returns:
+        3~4문장으로 구성된 종합의견 문자열
+    """
+    # State에서 필요한 정보 추출
+    registry_data = state.get("registry_data") or {}
+    building_data = state.get("building_data") or {}
+    market_data = state.get("market_data") or {}
+    contract_data = state.get("contract_data") or {}
+
+    risk_level = state.get("risk_level", "")
+    risk_ratio = state.get("risk_ratio")
+    seizure_detected = state.get("seizure_detected", False)
+    clause_risks = state.get("clause_risks", [])
+    cross_check_result = state.get("cross_check_result", "")
+    missing_fields = state.get("missing_fields", [])
+
+    # 프롬프트 구성
+    prompt = f"""당신은 사회초년생을 위한 임대차 계약 전문가입니다.
+아래 분석 결과를 바탕으로 최종 종합의견을 작성해주세요.
+
+[분석 결과]
+- 위험도 수준: {risk_level}
+- 근저당 비율: {f'{risk_ratio:.1f}%' if risk_ratio else '계산 불가'}
+- 압류/가압류: {'감지됨 ⚠️' if seizure_detected else '감지 안됨'}
+- 위반건축물: {building_data.get('usage_type', '확인 안됨')}
+- 최근 실거래가: {market_data.get('detail', '조회 안됨')}
+- 교차검증: {cross_check_result or '미실시'}
+- 누락된 필수항목: {', '.join(missing_fields) if missing_fields else '없음'}
+- 특약 위험도: {len([c for c in clause_risks if c.get('risk') in ['높음', '위험']])}개 위험 특약
+
+[작성 규칙]
+1. 확인된 사실을 객관적으로 요약 (1문장)
+2. 주의해야 할 점을 구체적으로 안내 (1~2문장)
+3. 다음에 취해야 할 행동을 제안 (1문장)
+4. 총 3~4문장, 친근하지만 전문적인 톤
+5. 과도한 걱정이나 단정적 표현은 지양
+6. "반드시", "절대" 같은 강한 표현 대신 "권장합니다", "확인하세요" 사용
+
+출력 형식: 평문 (JSON 아님)
+"""
+
+    opinion = _invoke_llm(prompt)
+    return opinion.strip()

@@ -36,8 +36,13 @@ class ContractState(TypedDict):
     brokerage_fee: str  # 중개보수 (숫자만, 예: "920000")
     contract_summary: str  # 계약서 요약문
 
-    # 입력 데이터
-    market_price: float  # 시세 (억 단위)
+    # v3: 구조화된 데이터 (4개 딕셔너리)
+    registry_data: Optional[dict]  # {address, max_claim_amount, seizure_detected, owner_name}
+    building_data: Optional[dict]  # {is_violation_building, usage_type} (조회 실패 시 None)
+    market_data: Optional[dict]  # {market_price, transaction_date} (조회 실패 시 None, 한 번만 조회하고 재사용)
+    contract_data: Optional[dict]  # {deposit_amount, contract_period, landlord_name, landlord_rrn_prefix}
+
+    # 선순위 금액 (사용자 입력, 선택 사항)
     senior_claim_amount: float  # 선순위 금액 (만원 단위)
 
     # 크로스체크 결과
@@ -104,7 +109,10 @@ def reset_state() -> ContractState:
         move_in_date="",
         brokerage_fee="",
         contract_summary="",
-        market_price=0.0,
+        registry_data=None,
+        building_data=None,
+        market_data=None,
+        contract_data=None,
         senior_claim_amount=0.0,
         cross_check_result="",
         questions=[],
