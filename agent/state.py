@@ -45,8 +45,17 @@ class ContractState(TypedDict):
     # 선순위 금액 (사용자 입력, 선택 사항)
     senior_claim_amount: float  # 선순위 금액 (만원 단위)
 
+    # 교차검증용 추출 필드 (등기부등본)
+    owner_rrn_prefix: str  # 등기부 소유자 주민번호 앞 6자리
+    registry_address: str  # 등기부 부동산 주소
+
+    # 교차검증용 추출 필드 (계약서)
+    landlord_rrn_prefix: str  # 계약서 임대인 주민번호 앞 6자리
+    contract_address: str  # 계약서 부동산 주소
+
     # 크로스체크 결과
     cross_check_result: str  # 등기부등본 vs 계약서 대조 결과
+    cross_check_items: Optional[dict]  # 교차검증 항목별 상세 결과 {"owner": {...}, "rrn": {...}, "address": {...}}
 
     # 사용자 지원
     questions: List[str]  # 생성된 질문 리스트 (F-6)
@@ -114,7 +123,12 @@ def reset_state() -> ContractState:
         market_data=None,
         contract_data=None,
         senior_claim_amount=0.0,
+        owner_rrn_prefix="",
+        registry_address="",
+        landlord_rrn_prefix="",
+        contract_address="",
         cross_check_result="",
+        cross_check_items=None,
         questions=[],
         guide="",
         deadlines={},

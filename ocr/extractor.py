@@ -1,4 +1,5 @@
 # [OCR] A담당. B,C는 full_text만 주로 사용, 신뢰도 낮은 필드는 프론트(C)에서 입력칸으로 보완
+# 하이브리드 OCR: CLOVA OCR (한글 텍스트) + GPT-4 Vision (표 데이터)
 
 import os
 import base64
@@ -6,7 +7,8 @@ import json
 import requests
 from dotenv import load_dotenv
 from pdf2image import convert_from_path
-from typing import Dict, List
+from typing import Dict, List, Optional
+from openai import OpenAI
 
 # 환경 변수 로드
 load_dotenv()
@@ -15,6 +17,10 @@ load_dotenv()
 OCR_URL = os.getenv("CLOVA_OCR_URL")  # API Gateway URL
 SECRET_KEY = os.getenv("CLOVA_SECRET_KEY")  # Secret Key
 POPPLER_PATH = os.getenv("POPPLER_PATH")  # poppler bin 폴더 (PATH 미등록 시 사용)
+
+# OpenAI API 설정 (GPT-4 Vision용)
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+openai_client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
 
 # 신뢰도 임계값 (ADR-0002)
 CONFIDENCE_THRESHOLD = 0.7
@@ -226,6 +232,178 @@ def _extract_text_and_confidence(ocr_result: Dict) -> tuple:
     full_text = " ".join(texts)
 
     return full_text, fields
+
+
+# ============================================
+# GPT-4 Vision API를 사용한 표 데이터 추출 (하이브리드 OCR)
+# ============================================
+
+def extract_table_data_with_gpt_vision(
+    pdf_path: str,
+    document_type: str = "registry",  # "registry" 또는 "contract"
+    target_pages: Optional[List[int]] = None
+) -> Optional[Dict]:
+    """
+    GPT-4 Vision API를 사용하여 등기부등본/계약서에서 표 형식 데이터를 추출합니다.
+    CLOVA OCR이 놓친 표 데이터(소유자, 주민번호, 주소 등)를 보완하는 용도입니다.
+
+    Args:
+        pdf_path: PDF 파일 경로
+        document_type: "registry" (등기부등본) 또는 "contract" (계약서)
+        target_pages: 분석할 페이지 번호 리스트 (None이면 전체, 0부터 시작)
+
+    Returns:
+        등기부등본의 경우:
+        {
+            "owner_name": "소유자 이름",
+            "owner_rrn_prefix": "주민번호 앞 6자리",
+            "registry_address": "표제부 주소"
+        }
+
+        계약서의 경우:
+        {
+            "landlord_name": "임대인 이름",
+            "landlord_rrn_prefix": "임대인 주민번호 앞 6자리",
+            "contract_address": "계약 대상 주소"
+        }
+
+        실패 시 None 반환
+    """
+    if not openai_client:
+        print("⚠️ OpenAI API 키가 설정되지 않았습니다. GPT Vision 보완 생략.")
+        return None
+
+    try:
+        # 1. PDF를 이미지로 변환
+        print(f"\n[GPT Vision 보완 OCR 시작 - {document_type}]")
+        images = convert_from_path(pdf_path, dpi=300, poppler_path=POPPLER_PATH)
+
+        # 분석할 페이지 결정
+        if target_pages is None:
+            # 등기부등본: 처음 2페이지 (표제부, 갑구)
+            # 계약서: 처음 1페이지 + 마지막 페이지 (기본정보 + 서명란)
+            if document_type == "registry":
+                pages_to_analyze = list(range(min(2, len(images))))
+            else:  # contract
+                if len(images) == 1:
+                    pages_to_analyze = [0]
+                else:
+                    pages_to_analyze = [0, len(images) - 1]  # 첫 페이지 + 마지막 페이지
+        else:
+            pages_to_analyze = [p for p in target_pages if p < len(images)]
+
+        print(f"  📄 총 {len(images)}페이지 중 {len(pages_to_analyze)}페이지 분석")
+
+        # 2. 각 페이지를 base64로 인코딩
+        image_data_urls = []
+        for page_num in pages_to_analyze:
+            img = images[page_num]
+
+            # 임시 파일로 저장
+            temp_path = f"temp_vision_{page_num}.jpg"
+            img.save(temp_path, "JPEG", quality=95)
+
+            # base64 인코딩
+            with open(temp_path, "rb") as f:
+                img_b64 = base64.b64encode(f.read()).decode("utf-8")
+                image_data_urls.append(f"data:image/jpeg;base64,{img_b64}")
+
+            # 임시 파일 삭제
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+
+        # 3. GPT Vision 프롬프트 작성
+        if document_type == "registry":
+            prompt = """이 이미지는 부동산 등기부등본입니다.
+다음 정보를 정확하게 추출해주세요:
+
+1. **소유자 이름** (갑구의 "권리자 및 기타사항" 열에서 가장 최근 소유자)
+2. **소유자 주민등록번호 앞 6자리** (소유자 이름 옆에 표시된 숫자 6자리, 예: 800101)
+3. **부동산 주소** (표제부의 "소재지번" 또는 "도로명주소", 전체 주소 포함)
+
+표 형식으로 되어 있는 데이터를 주의깊게 읽어주세요.
+정보가 없으면 빈 문자열로 반환하세요.
+
+JSON 형식으로만 응답:
+{
+  "owner_name": "소유자 이름",
+  "owner_rrn_prefix": "주민번호 앞 6자리",
+  "registry_address": "표제부 주소"
+}"""
+        else:  # contract
+            prompt = """이 이미지는 부동산 임대차 계약서입니다.
+다음 정보를 정확하게 추출해주세요:
+
+1. **임대인 이름** (계약서 서명란 또는 상단의 "임대인(    )" 부분)
+2. **임대인 주민등록번호 앞 6자리** (서명란의 "주민등록번호" 항목, 예: 800101)
+3. **계약 대상 부동산 주소** (제1조 또는 "부동산의 표시" 부분의 전체 주소)
+
+정보가 없으면 빈 문자열로 반환하세요.
+
+JSON 형식으로만 응답:
+{
+  "landlord_name": "임대인 이름",
+  "landlord_rrn_prefix": "임대인 주민번호 앞 6자리",
+  "contract_address": "계약 대상 주소"
+}"""
+
+        # 4. GPT Vision API 호출
+        print("  🤖 GPT-4 Vision 분석 중...")
+
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt}
+                ]
+            }
+        ]
+
+        # 각 이미지 추가
+        for img_url in image_data_urls:
+            messages[0]["content"].append({
+                "type": "image_url",
+                "image_url": {"url": img_url, "detail": "high"}
+            })
+
+        response = openai_client.chat.completions.create(
+            model="gpt-4o",  # GPT-4o (최신 Vision 모델)
+            messages=messages,
+            max_tokens=500,
+            temperature=0
+        )
+
+        result_text = response.choices[0].message.content.strip()
+        print(f"  ✅ GPT Vision 응답:\n{result_text}")
+
+        # 5. JSON 파싱
+        # 코드 블록 제거
+        if "```json" in result_text:
+            result_text = result_text.split("```json")[1].split("```")[0].strip()
+        elif "```" in result_text:
+            result_text = result_text.split("```")[1].split("```")[0].strip()
+
+        parsed = json.loads(result_text)
+
+        print(f"  ✅ GPT Vision 추출 완료")
+        if document_type == "registry":
+            print(f"     - 소유자: {parsed.get('owner_name', '')}")
+            print(f"     - 주민번호: {parsed.get('owner_rrn_prefix', '')}")
+            print(f"     - 주소: {parsed.get('registry_address', '')[:50]}...")
+        else:
+            print(f"     - 임대인: {parsed.get('landlord_name', '')}")
+            print(f"     - 주민번호: {parsed.get('landlord_rrn_prefix', '')}")
+            print(f"     - 주소: {parsed.get('contract_address', '')[:50]}...")
+
+        return parsed
+
+    except json.JSONDecodeError as e:
+        print(f"  ❌ GPT Vision 응답 파싱 실패: {e}")
+        print(f"     응답 내용: {result_text}")
+        return None
+    except Exception as e:
+        print(f"  ❌ GPT Vision 처리 중 오류: {e}")
+        return None
 
 
 # ============================================

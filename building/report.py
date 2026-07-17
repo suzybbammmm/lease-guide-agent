@@ -18,11 +18,13 @@
 import logging
 import os
 from typing import Optional, TypedDict
+from urllib.parse import quote
 
 import requests
 
 from agent.nodes import calculate_risk_ratio
-from building.market_service import _resolve_address_code, fetch_recent_market_price
+from building.market_service import fetch_recent_market_price
+from building.address_parser import get_legal_dong_code_from_address, extract_jibun_from_address
 
 logger = logging.getLogger(__name__)
 
@@ -57,12 +59,16 @@ def get_building_violation_status(address: str) -> BuildingLedgerResult:
     주소 매칭 실패, API 키 미설정, 호출 실패, 대장 정보 없음(신축 등)은 모두 UNKNOWN 처리하며
     이때 is_violation_building/usage_type은 None을 반환한다.
     """
-    code = _resolve_address_code(address)
-    if code is None:
+    # CSV 기반 법정동코드 검색
+    legal_code = get_legal_dong_code_from_address(address)
+    if legal_code is None:
         return BuildingLedgerResult(
             status=UNKNOWN, is_violation_building=None, usage_type=None,
             detail="주소로 건축물대장을 찾을 수 없습니다.",
         )
+
+    # 지번 추출
+    bun, ji = extract_jibun_from_address(address)
 
     if not BUILDING_HUB_API_KEY:
         logger.warning("BUILDING_HUB_API_KEY 미설정 - 위반건축물 조회를 건너뜁니다.")
@@ -71,20 +77,27 @@ def get_building_violation_status(address: str) -> BuildingLedgerResult:
             detail="건축물대장 API 키가 설정되지 않았습니다.",
         )
 
-    params = {
-        "serviceKey": BUILDING_HUB_API_KEY,
-        "sigunguCd": code["sigungu_cd"],
-        "bjdongCd": code["bjdong_cd"],
-        "platGbCd": code["plat_gb_cd"],
-        "bun": code["bun"],
-        "ji": code["ji"],
-        "_type": "json",
-        "numOfRows": 1,
-        "pageNo": 1,
-    }
+    # 건축물대장 API 파라미터 구성
+    # sigunguCd: 시군구코드 (법정동코드 앞 5자리)
+    # bjdongCd: 법정동코드 (법정동코드 뒤 5자리)
+    # platGbCd: 대지(0)/산(1) 구분 (기본값: 0)
+    # 공공데이터포털 API는 인증키를 URL 인코딩해서 전달
+    encoded_key = quote(BUILDING_HUB_API_KEY, safe='')
+
+    url = (
+        f"{BUILDING_LEDGER_API_URL}"
+        f"?serviceKey={encoded_key}"
+        f"&sigunguCd={legal_code['lawd_cd']}"
+        f"&bjdongCd={legal_code['legal_dong_cd'][5:]}"
+        f"&platGbCd=0"
+        f"&bun={bun}"
+        f"&ji={ji}"
+        f"&pageNo=1"
+        f"&numOfRows=1"
+    )
 
     try:
-        response = requests.get(BUILDING_LEDGER_API_URL, params=params, timeout=API_TIMEOUT)
+        response = requests.get(url, timeout=API_TIMEOUT)
         response.raise_for_status()
         payload = response.json()
     except (requests.RequestException, ValueError) as exc:

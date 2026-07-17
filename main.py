@@ -23,7 +23,7 @@ from agent.nodes import (
 )
 from agent.qa_node import answer_question  # B 구현 완료로 활성화 (F-1/F-7 자동 라우팅)
 from agent.graph import graph  # Day 2, A: 그래프 임포트 활성화
-from ocr.extractor import extract_text_from_pdf
+from ocr.extractor import extract_text_from_pdf, extract_table_data_with_gpt_vision
 from rag.retriever import search_glossary  # B 구현 완료로 활성화 (F-2)
 from schedule.deadlines import calculate_deadlines, format_deadline_message  # Day 3, A: 기한 계산 임포트
 from building.report import get_building_violation_status  # Day 2, A: 건물 리포트 연동
@@ -250,11 +250,16 @@ async def analyze_contract(
                 addr = match.group(1).strip()
                 print(f"  ✓ 매칭됨: {addr[:80]}..." if len(addr) > 80 else f"  ✓ 매칭됨: {addr}")
 
-                # 추가 정제 1: 불필요한 내용 제거
+                # 추가 정제 1: 등기부등본 섹션명·괄호·불필요한 내용 제거
                 addr_before = addr
-                addr = re.sub(r'\s*(?:【|전유부분|토\s*지|건\s*물|지목|면적|구조|용도|내\s*역|건물번호|및).*', '', addr)
+                # 1-1. 대괄호([, ]) 및 특수 괄호(【, 】) 이후 모든 내용 제거
+                addr = re.sub(r'[\[\]【】].*', '', addr)
+                # 1-2. 등기부등본 섹션명 제거 (표제부, 갑구, 을구 등)
+                addr = re.sub(r'\s*(?:표\s*제\s*부|갑\s*구|을\s*구).*', '', addr)
+                # 1-3. 기존 건물 정보 제거
+                addr = re.sub(r'\s*(?:전유부분|토\s*지|건\s*물|지목|면적|구조|용도|내\s*역|건물번호|및).*', '', addr)
                 if addr != addr_before:
-                    print(f"  → 정제 1단계 (건물 정보 제거): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 1단계: {addr}")
+                    print(f"  → 정제 1단계 (등기부등본 섹션·괄호 제거): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 1단계: {addr}")
 
                 # 추가 정제 2: 레이블 제거
                 addr_before = addr
@@ -267,6 +272,13 @@ async def analyze_contract(
                 if addr_match:
                     addr = addr_match.group(1).strip()
                     print(f"  → 정제 3단계 (시도명부터): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 3단계: {addr}")
+
+                # 추가 정제 4: 주소 끝 정리 - 지번(숫자-숫자) 또는 호수(숫자호) 이후 불필요한 내용 제거
+                addr_before = addr
+                # "55-1" 또는 "101호" 이후에 오는 공백+특수문자 제거
+                addr = re.sub(r'(\d+(?:-\d+)?(?:호)?)\s*[^\w가-힣]*$', r'\1', addr)
+                if addr != addr_before:
+                    print(f"  → 정제 4단계 (주소 끝 정리): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4단계: {addr}")
 
                 # 검증: 주소가 너무 짧거나 이상한 단어만 남으면 무효
                 invalid_words = ['및', '건물', '내역', '번호', '표시']
@@ -287,6 +299,7 @@ async def analyze_contract(
         # 소유자 이름 추출
         owner_patterns = [
             r"소유자[:\s]*([가-힣]{2,4})",
+            r"권리자[:\s]*([가-힣]{2,4})",  # 갑구에서 "권리자" 표현도 지원
             r"성명[:\s]*([가-힣]{2,4})",
         ]
         for pattern in owner_patterns:
@@ -294,6 +307,20 @@ async def analyze_contract(
             if match:
                 extracted_owner = match.group(1)  # registry_data 구성용
                 print(f"👤 소유자: {match.group(1)}")
+                break
+
+        # 주민번호 앞자리 추출 (교차검증용)
+        extracted_rrn_prefix = ""
+        rrn_patterns = [
+            r"소유자[^\n]*?([0-9]{6})[-\s]*[1-4]",  # "소유자 홍길동 800101-1"
+            r"권리자[^\n]*?([0-9]{6})[-\s]*[1-4]",  # "권리자 홍길동 800101-1"
+            r"([0-9]{6})[-\s]*[1-4]",  # "800101-1" 일반 패턴
+        ]
+        for pattern in rrn_patterns:
+            match = re.search(pattern, reg_text)
+            if match:
+                extracted_rrn_prefix = match.group(1)
+                print(f"🆔 주민번호 앞자리: {extracted_rrn_prefix}")
                 break
 
         # 채권최고액 추출
@@ -309,21 +336,85 @@ async def analyze_contract(
 
         print("-" * 80 + "\n")
 
+        # ========== 교차검증용 정보 State에 우선 저장 (정규식 결과) ==========
+        state["owner_name"] = extracted_owner if extracted_owner else ""
+        state["owner_rrn_prefix"] = extracted_rrn_prefix if extracted_rrn_prefix else ""
+        state["registry_address"] = extracted_address if extracted_address else ""
+
+        print(f"\n[등기부등본 정규식 추출 결과 State 저장]")
+        print(f"  - 소유자 이름: {state['owner_name'] or '⚠️ 추출 실패'}")
+        print(f"  - 주민번호 앞자리: {state['owner_rrn_prefix'] or '⚠️ 추출 실패'}")
+        print(f"  - 주소: {state['registry_address'][:50] if state['registry_address'] else '⚠️ 추출 실패'}...\n")
+
         # 등기부등본 LLM 요약 생성
         registry_summary = summarize_registry_ocr(registry_result["ocr_result"]["full_text"])
 
-        # 교차검증용 정보 State에 저장
+        # LLM이 정규식보다 더 나은 결과를 냈으면 교체
         if registry_summary:
-            state["owner_name"] = registry_summary.get("owner_name", "")
-            state["owner_rrn_prefix"] = registry_summary.get("owner_rrn_prefix", "")
-            state["registry_address"] = registry_summary.get("registry_address", "")
-            print(f"[INFO] 등기부등본 교차검증 정보 State 저장 완료")
+            if not state["owner_name"] and registry_summary.get("owner_name"):
+                state["owner_name"] = registry_summary.get("owner_name")
+                print(f"  ✅ LLM이 소유자 이름 보완: {registry_summary['owner_name']}")
+
+            if not state["owner_rrn_prefix"] and registry_summary.get("owner_rrn_prefix"):
+                state["owner_rrn_prefix"] = registry_summary.get("owner_rrn_prefix")
+                print(f"  ✅ LLM이 주민번호 보완: {registry_summary['owner_rrn_prefix']}")
+
+            if not state["registry_address"] and registry_summary.get("registry_address"):
+                state["registry_address"] = registry_summary.get("registry_address")
+                print(f"  ✅ LLM이 주소 보완: {registry_summary['registry_address'][:50]}...")
+
+        # ========== GPT Vision으로 누락된 정보 최종 보완 (하이브리드 OCR 3단계) ==========
+        missing_fields = []
+        if not state["owner_name"]:
+            missing_fields.append("소유자 이름")
+        if not state["owner_rrn_prefix"]:
+            missing_fields.append("주민번호")
+        if not state["registry_address"]:
+            missing_fields.append("주소")
+
+        if missing_fields:
+            print(f"\n⚠️ 등기부등본에서 {', '.join(missing_fields)} 여전히 누락")
+            print("🤖 GPT-4 Vision으로 최종 보완 시도...")
+
+            vision_result = extract_table_data_with_gpt_vision(
+                registry_result["path"],
+                document_type="registry"
+            )
+
+            if vision_result:
+                # 누락된 필드만 GPT Vision 결과로 보완
+                if not state["owner_name"] and vision_result.get("owner_name"):
+                    state["owner_name"] = vision_result["owner_name"]
+                    print(f"  ✅ GPT Vision이 소유자 이름 보완: {vision_result['owner_name']}")
+
+                if not state["owner_rrn_prefix"] and vision_result.get("owner_rrn_prefix"):
+                    state["owner_rrn_prefix"] = vision_result["owner_rrn_prefix"]
+                    print(f"  ✅ GPT Vision이 주민번호 보완: {vision_result['owner_rrn_prefix']}")
+
+                if not state["registry_address"] and vision_result.get("registry_address"):
+                    state["registry_address"] = vision_result["registry_address"]
+                    print(f"  ✅ GPT Vision이 주소 보완: {vision_result['registry_address'][:50]}...")
+
+        print(f"\n[완료] 등기부등본 교차검증 정보 최종 State:")
+        print(f"  - 소유자 이름: {state['owner_name'] or '❌ 미추출'}")
+        print(f"  - 주민번호 앞자리: {state['owner_rrn_prefix'] or '❌ 미추출'}")
+        print(f"  - 주소: {(state['registry_address'][:50] + '...') if state['registry_address'] else '❌ 미추출'}\n")
     else:
-        state["registry_text"] = ""
-        state["registry_uploaded"] = False
-        state["owner_name"] = ""
-        state["owner_rrn_prefix"] = ""
-        state["registry_address"] = ""
+        # ⚠️ 계약서만 업로드된 경우: 이전에 저장된 등기부등본 정보는 유지해야 함!
+        # registry_uploaded가 이미 True이면 (등기부등본을 먼저 업로드했으면) 정보 유지
+        if not state.get("registry_uploaded", False):
+            # 등기부등본이 한 번도 업로드되지 않은 경우에만 초기화
+            state["registry_text"] = ""
+            state["registry_uploaded"] = False
+            state["owner_name"] = ""
+            state["owner_rrn_prefix"] = ""
+            state["registry_address"] = ""
+        else:
+            # 등기부등본이 이미 업로드되어 있으면 정보 유지
+            print(f"\n[INFO] 이전에 업로드한 등기부등본 정보 유지:")
+            print(f"  - 소유자 이름: {state['owner_name'] or '❌ 미추출'}")
+            print(f"  - 주민번호 앞자리: {state['owner_rrn_prefix'] or '❌ 미추출'}")
+            print(f"  - 주소: {(state['registry_address'][:50] + '...') if state['registry_address'] else '❌ 미추출'}\n")
 
     # 2. 계약서 처리
     if contract_file is not None:
@@ -537,9 +628,28 @@ async def analyze_contract(
                 break
 
         print("-" * 80 + "\n")
+
+        # 계약서 PDF 경로 state에 저장 (summarize_contract에서 사용 가능하도록)
+        state["contract_pdf_path"] = contract_result["path"]
+
+        # GPT Vision으로 계약서 정보 미리 추출 시도 (하이브리드 OCR)
+        # summarize_contract에서 사용할 정보를 미리 추출해서 저장
+        print("\n🤖 GPT-4 Vision으로 계약서 표 데이터 추출 시도...")
+        vision_contract_result = extract_table_data_with_gpt_vision(
+            contract_result["path"],
+            document_type="contract"
+        )
+
+        if vision_contract_result:
+            # GPT Vision 결과를 state에 미리 저장 (summarize_contract가 참고할 수 있도록)
+            state["gpt_vision_landlord_name"] = vision_contract_result.get("landlord_name", "")
+            state["gpt_vision_landlord_rrn"] = vision_contract_result.get("landlord_rrn_prefix", "")
+            state["gpt_vision_contract_address"] = vision_contract_result.get("contract_address", "")
+            print(f"  ✅ GPT Vision 계약서 정보 추출 완료")
     else:
         state["contract_text"] = ""
         state["contract_uploaded"] = False
+        state["contract_pdf_path"] = ""
 
     # 3. raw_text는 전체 분석 호환용 결합 텍스트로만 사용 (state.py 주석 기준)
     state["raw_text"] = "\n\n".join(combined_texts)
@@ -572,6 +682,46 @@ async def analyze_contract(
             }
         )
 
+        # ========== graph.invoke() 결과를 전역 state에 반영 (교차검증용 필드 포함) ==========
+        # 등기부등본 정보 (등기부등본 업로드 시)
+        if result.get("owner_name"):
+            state["owner_name"] = result["owner_name"]
+        if result.get("owner_rrn_prefix"):
+            state["owner_rrn_prefix"] = result["owner_rrn_prefix"]
+        if result.get("registry_address"):
+            state["registry_address"] = result["registry_address"]
+
+        # 계약서 정보 (계약서 업로드 시 - summarize_contract()에서 저장한 값)
+        if result.get("landlord_name"):
+            state["landlord_name"] = result["landlord_name"]
+            print(f"[INFO] 전역 state에 landlord_name 반영: {result['landlord_name']}")
+        if result.get("landlord_rrn_prefix"):
+            state["landlord_rrn_prefix"] = result["landlord_rrn_prefix"]
+            print(f"[INFO] 전역 state에 landlord_rrn_prefix 반영: {result['landlord_rrn_prefix']}")
+        if result.get("contract_address"):
+            state["contract_address"] = result["contract_address"]
+            print(f"[INFO] 전역 state에 contract_address 반영: {result['contract_address'][:50]}...")
+        if result.get("tenant_name"):
+            state["tenant_name"] = result["tenant_name"]
+        if result.get("contract_date"):
+            state["contract_date"] = result["contract_date"]
+        if result.get("balance_date"):
+            state["balance_date"] = result["balance_date"]
+        if result.get("move_in_date"):
+            state["move_in_date"] = result["move_in_date"]
+        if result.get("brokerage_fee"):
+            state["brokerage_fee"] = result["brokerage_fee"]
+
+        # 기타 분석 결과도 반영
+        state["risk_level"] = result.get("risk_level", "")
+        state["risk_items"] = result.get("risk_items", [])
+        state["risk_ratio"] = result.get("risk_ratio", 0.0)
+        state["contract_summary"] = result.get("contract_summary", "")
+        state["clause_risks"] = result.get("clause_risks", [])
+        state["missing_fields"] = result.get("missing_fields", [])
+        state["cross_check_result"] = result.get("cross_check_result", "")
+        state["cross_check_items"] = result.get("cross_check_items")
+
         # ========== Day2: 등기부등본 분석 완료 시 자동 파이프라인 ==========
         # 1. registry_data 구성 (등기부등본이 업로드된 경우에만)
         if registry_file is not None and extracted_address:
@@ -590,15 +740,6 @@ async def analyze_contract(
                     if amount_match:
                         max_claim_amount = float(amount_match.group(1).replace(",", ""))
                         break
-
-            registry_data = {
-                "address": extracted_address,
-                "max_claim_amount": max_claim_amount,
-                "seizure_detected": result.get("seizure_detected", False),
-                "owner_name": extracted_owner or result.get("owner_name", "")
-            }
-            state["registry_data"] = registry_data
-            print(f"✓ registry_data 구성 완료: {registry_data}")
 
             # 2. 건물 리포트 조회 (위반건축물 여부)
             # get_building_violation_status()는 조회 실패 시에도 예외를 던지지 않고
@@ -622,25 +763,44 @@ async def analyze_contract(
                 print(f"⚠️  건물 리포트 조회 실패: {e}")
                 state["building_data"] = None
 
-            # 3. 실거래가 조회 (fetch_recent_market_price는 실패 시 None 반환)
-            print(f"\n[실거래가 조회] 주소: {extracted_address}")
+            # 3. 등기부등본 주소 실거래가 조회 (건물 리포트용)
+            print(f"\n[등기부등본 주소 실거래가 조회 - 건물 리포트용]")
+            print(f"  주소: {extracted_address}")
+            registry_market_price = None
+            registry_transaction_date = None
             try:
                 trade_result = fetch_recent_market_price(extracted_address)
                 if trade_result is None:
-                    state["market_data"] = None
-                    print("⚠️  실거래가 조회 실패: 최근 매매 실거래가를 조회할 수 없습니다")
+                    print("⚠️  등기부등본 주소 실거래가 조회 실패: 최근 매매 실거래가를 조회할 수 없습니다")
                 else:
-                    market_price = trade_result["market_price"]
-                    transaction_date = trade_result["transaction_date"]
-                    market_data = {
-                        "market_price": market_price,  # 만원 단위
-                        "transaction_date": transaction_date,  # YYYYMM
-                        "detail": f"{market_price:,.0f}만원 ({transaction_date[:4]}년 {transaction_date[4:6]}월 거래)"
-                    }
-                    state["market_data"] = market_data
-                    print(f"✓ market_data 저장 완료: {market_data}")
+                    registry_market_price = trade_result["market_price"]
+                    registry_transaction_date = trade_result["transaction_date"]
+                    print(f"✓ 등기부등본 주소 실거래가 조회 완료: {registry_market_price:,.0f}만원 ({registry_transaction_date[:4]}년 {registry_transaction_date[4:6]}월)")
             except Exception as e:
-                print(f"⚠️  실거래가 조회 실패: {e}")
+                print(f"⚠️  등기부등본 주소 실거래가 조회 실패: {e}")
+
+            # registry_data 구성 (건물 리포트용 - 실거래가 포함)
+            registry_data = {
+                "address": extracted_address,
+                "max_claim_amount": max_claim_amount,
+                "seizure_detected": result.get("seizure_detected", False),
+                "owner_name": extracted_owner or result.get("owner_name", ""),
+                "market_price": registry_market_price,  # 등기부등본 주소 실거래가 (건물 리포트용)
+                "transaction_date": registry_transaction_date
+            }
+            state["registry_data"] = registry_data
+            print(f"✓ registry_data 구성 완료: {registry_data}")
+
+            # market_data는 등기부등본 주소 실거래가로 초기화 (계약서 업로드 시 갱신됨)
+            if registry_market_price is not None:
+                state["market_data"] = {
+                    "market_price": registry_market_price,
+                    "transaction_date": registry_transaction_date,
+                    "detail": f"{registry_market_price:,.0f}만원 ({registry_transaction_date[:4]}년 {registry_transaction_date[4:6]}월 거래)",
+                    "source": "registry"  # 어느 주소로 조회했는지 표시
+                }
+                print(f"✓ market_data 초기화 완료 (등기부등본 주소): {state['market_data']}")
+            else:
                 state["market_data"] = None
 
             print("=" * 80 + "\n")
@@ -710,6 +870,42 @@ async def analyze_contract(
                 "landlord_rrn_prefix": None,  # 주민등록번호 앞자리 추출 로직 미구현
             }
             print(f"[완료] contract_data 구성: {state['contract_data']}")
+
+            # ========== 계약서 주소로 실거래가 조회 (전세가율·위험비율 계산용) ==========
+            # 계약서에서 추출한 주소로 국토부 실거래가 API 호출
+            contract_address = contract_details.get("address")
+            if contract_address:
+                print("\n" + "=" * 80)
+                print("[계약서 주소 기준 실거래가 조회 - 전세가율/위험비율 계산용]")
+                print("=" * 80)
+                print(f"[실거래가 조회] 계약서 주소: {contract_address}")
+
+                try:
+                    contract_trade_result = fetch_recent_market_price(contract_address)
+                    if contract_trade_result is None:
+                        print("⚠️  계약서 주소 실거래가 조회 실패: 최근 매매 실거래가를 조회할 수 없습니다")
+                        print("    → 전세가율/위험비율 계산이 불가능합니다.")
+                        # market_data를 None으로 유지 (등기부등본에서 조회한 값이 있어도 계약서 주소 우선)
+                        state["market_data"] = None
+                    else:
+                        contract_market_price = contract_trade_result["market_price"]
+                        contract_transaction_date = contract_trade_result["transaction_date"]
+                        # 계약서 주소 실거래가로 market_data 갱신 (전세가율/위험비율 계산에 사용)
+                        state["market_data"] = {
+                            "market_price": contract_market_price,  # 만원 단위
+                            "transaction_date": contract_transaction_date,  # YYYYMM
+                            "detail": f"{contract_market_price:,.0f}만원 ({contract_transaction_date[:4]}년 {contract_transaction_date[4:6]}월 거래)",
+                            "source": "contract"  # 어느 주소로 조회했는지 표시
+                        }
+                        print(f"✓ 계약서 주소 실거래가 저장 완료: {state['market_data']}")
+                        print(f"    → 이 시세로 전세가율/위험비율을 계산합니다.")
+                except Exception as e:
+                    print(f"⚠️  계약서 주소 실거래가 조회 실패: {e}")
+                    state["market_data"] = None
+
+                print("=" * 80 + "\n")
+            else:
+                print("\n⚠️ 계약서에서 주소를 추출하지 못해 실거래가를 조회할 수 없습니다.\n")
 
         return AnalyzeResponse(
             risk_level=result.get("risk_level", ""),
@@ -935,7 +1131,12 @@ async def perform_final_analysis():
     계약서 분석과 교차검증이 완료된 후 최종 종합 분석을 수행합니다.
 
     처리 순서:
-    1. 전세가율·위험비율 계산 (market_data는 1단계에서 저장한 값을 재조회 없이 재사용)
+    1. 전세가율·위험비율 계산
+       - 전세가율 = (전세보증금 / 계약서주소실거래가) × 100
+       - 위험비율 = (전세보증금 + 채권최고액) / 계약서주소실거래가 × 100
+       - 전세보증금: 계약서에서 추출
+       - 채권최고액: 등기부등본 을구에서 추출
+       - 실거래가: 계약서 주소로 국토부 API 조회 (계약서 업로드 시 자동 조회)
     2. 보증보험 가입예상 판정
     3. AI 최종 종합의견 생성
 
@@ -964,19 +1165,24 @@ async def perform_final_analysis():
     """
     global state
 
-    # 1. 전세가율·위험비율 계산 (registry_data/market_data/contract_data 재사용, 재조회 없음)
+    # 1. 전세가율·위험비율 계산
+    # - 전세보증금: 계약서에서 추출 (contract_data)
+    # - 채권최고액: 등기부등본 을구에서 추출 (registry_data)
+    # - 매매시세: 계약서 주소 실거래가 (market_data, 계약서 업로드 시 갱신됨)
     registry_data = state.get("registry_data") or {}
     market_data = state.get("market_data") or {}
     contract_data = state.get("contract_data") or {}
 
-    max_claim_amount = registry_data.get("max_claim_amount", 0.0) or 0.0
-    market_price = market_data.get("market_price") or 0.0  # 1단계에서 저장한 값 재사용
-    deposit_amount = contract_data.get("deposit_amount") or 0.0
+    max_claim_amount = registry_data.get("max_claim_amount", 0.0) or 0.0  # 등기부등본 을구 채권최고액
+    market_price = market_data.get("market_price") or 0.0  # 계약서 주소 실거래가 (국토부 API 조회)
+    deposit_amount = contract_data.get("deposit_amount") or 0.0  # 계약서 보증금
 
     print(f"\n[최종 분석] 전세가율·위험비율 계산 시작")
-    print(f"  - deposit_amount: {deposit_amount}만원")
-    print(f"  - max_claim_amount: {max_claim_amount}만원")
-    print(f"  - market_price: {market_price}만원 (1단계 저장값 재사용)")
+    print(f"  - deposit_amount (전세보증금): {deposit_amount}만원 (계약서)")
+    print(f"  - max_claim_amount (채권최고액): {max_claim_amount}만원 (등기부등본 을구)")
+    print(f"  - market_price (매매시세): {market_price}만원 (계약서 주소 실거래가)")
+    if market_data.get("source"):
+        print(f"    └ 조회 출처: {market_data.get('source')} 주소")
 
     jeonse_ratio = calculate_jeonse_ratio(
         deposit_amount=deposit_amount,

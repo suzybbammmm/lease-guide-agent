@@ -706,16 +706,43 @@ def summarize_contract(state: ContractState) -> ContractState:
         match = re.search(pattern, raw_text, re.DOTALL | re.IGNORECASE)
         if match:
             contract_address = match.group(1).strip()
+
+            # 주소 정제: 주민등록번호, 전화번호 등 불필요한 정보 제거
+            # "주민등록번호", "전화", "성명", "서명" 등이 나오면 그 앞까지만 주소로 인식
+            cleanup_patterns = [
+                r'\s+주민(?:등록)?(?:번호)?',  # "주민등록번호" 또는 "주민번호"
+                r'\s+전\s*화',  # "전 화" 또는 "전화"
+                r'\s+성\s*명',  # "성 명" 또는 "성명"
+                r'\s+서명',
+                r'\s+날인',
+                r'\s+대\s*리\s*인',
+                r'\s+\d{6}[-\s]*[1-4]',  # 주민번호 패턴 (예: "800101-1")
+                r'\s+0\d{1,2}[-\s]*\d{3,4}[-\s]*\d{4}',  # 전화번호 패턴
+            ]
+
+            for cleanup in cleanup_patterns:
+                before_cleanup = contract_address
+                contract_address = re.split(cleanup, contract_address)[0].strip()
+                if contract_address != before_cleanup:
+                    break
+
             # 너무 길면 100자로 제한
             if len(contract_address) > 100:
                 contract_address = contract_address[:100]
             print(f"[DEBUG] 정규식 추출 - 계약서 주소: {contract_address}")
             break
 
+    # ========== GPT Vision 결과로 보완 (하이브리드 OCR) ==========
+    # main.py에서 미리 추출한 GPT Vision 결과가 있으면 사용
+    gpt_vision_landlord = state.get("gpt_vision_landlord_name", "")
+    gpt_vision_rrn = state.get("gpt_vision_landlord_rrn", "")
+    gpt_vision_address = state.get("gpt_vision_contract_address", "")
+
     # ========== State에 임대인/임차인/중개보수/보증금 저장 ==========
-    state["landlord_name"] = parsed.get("landlord", "")
-    state["landlord_rrn_prefix"] = landlord_rrn_prefix
-    state["contract_address"] = contract_address
+    # CLOVA OCR + 정규식 결과를 우선 사용하고, 없으면 GPT Vision 결과 사용
+    state["landlord_name"] = parsed.get("landlord", "") or gpt_vision_landlord
+    state["landlord_rrn_prefix"] = landlord_rrn_prefix or gpt_vision_rrn
+    state["contract_address"] = contract_address or gpt_vision_address
     # tenant_name은 교차검증 대상이 아니지만 참고용으로 저장
     state["tenant_name"] = parsed.get("tenant", "")
     state["brokerage_fee"] = parsed.get("brokerage_fee", "")
@@ -723,8 +750,8 @@ def summarize_contract(state: ContractState) -> ContractState:
     # 디버깅 로그
     print(f"\n[계약서 교차검증 정보 추출]")
     print(f"  - 임대인 이름: {state.get('landlord_name') or '추출 실패'}")
-    print(f"  - 임대인 주민번호 앞자리: {landlord_rrn_prefix or '추출 실패'}")
-    print(f"  - 계약서 주소: {contract_address or '추출 실패'}\n")
+    print(f"  - 임대인 주민번호 앞자리: {state.get('landlord_rrn_prefix') or '추출 실패'}")
+    print(f"  - 계약서 주소: {state.get('contract_address') or '추출 실패'}\n")
 
     # 보증금 저장 (전세가율 계산용)
     # LLM이 파싱한 보증금에서 숫자만 추출하여 저장

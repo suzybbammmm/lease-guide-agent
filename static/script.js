@@ -14,6 +14,14 @@
   // 현재 Wizard Step (1-6)
   let currentWizardStep = 1;
 
+  // 분석 결과 캐시 (Phase별 결과 저장)
+  let analysisResults = {
+    phase1: null, // 등기부등본 분석 결과
+    phase2: null, // 계약서 분석 결과
+    phase3: null, // 체크리스트 결과
+    finalAnalysis: null // 최종 분석 결과 (위험도, 보증보험, AI 의견)
+  };
+
   // ============================================
   // F-2: 용어사전 관련 함수들 (전역 스코프)
   // ============================================
@@ -337,6 +345,16 @@
       const el = $(sel);
       if (el) el.classList.remove("hidden");
     });
+
+    // 분석 결과 저장 (Phase별 캐싱)
+    // 등기부등본만 업로드한 경우: phase1에 저장
+    // 계약서까지 업로드한 경우: phase1과 phase2 모두 저장
+    if (data.registry_uploaded) {
+      analysisResults.phase1 = data;
+    }
+    if (data.contract_uploaded) {
+      analysisResults.phase2 = data;
+    }
   }
 
   // registry_data: { address, max_claim_amount, seizure_detected, owner_name }
@@ -364,7 +382,8 @@
 
     let priceText = "분석 후 표시됩니다";
     if (marketData && marketData.detail) {
-      priceText = marketData.detail;
+      // 출처 정보 추가
+      priceText = `${marketData.detail}<br><small style="color: #6B7280; font-size: 11px; margin-top: 6px; display: block;">출처: 국토교통부 실거래가 공개시스템</small>`;
     } else if (registryData.address) {
       // 주소는 확인됐지만 국토부 실거래가 API 조회에 실패한 경우 (market_data === null)
       priceText = "최근 매매 실거래가를 조회할 수 없습니다";
@@ -375,7 +394,7 @@
   function setBuildingReportItem(selector, text) {
     const el = $(selector);
     if (!el) return;
-    el.textContent = text || "분석 후 표시됩니다";
+    el.innerHTML = text || "분석 후 표시됩니다";
   }
 
   // risk_level("위험"/"주의"/"안전" 또는 "높음"/"중간"/"낮음" 또는 "high"/"medium"/"low" 모두 대응)에 따라
@@ -805,26 +824,28 @@
     let html = `
       <div style="
         background: #FFFFFF;
-        border: 1px solid #E5E7EB;
+        border: 2px solid var(--border, #E5E7EB);
         border-radius: 12px;
         overflow: hidden;
-        margin-bottom: 24px;
+        margin-bottom: 20px;
         max-width: 680px;
         margin-left: auto;
         margin-right: auto;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
       ">
         <div style="
-          background: linear-gradient(135deg, #1D5FD1 0%, #4F7CDE 100%);
-          padding: 12px 16px;
+          background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%);
+          padding: 14px 16px;
           display: flex;
           align-items: center;
+          border-bottom: 2px solid #93C5FD;
         ">
           <span style="font-size: 20px; margin-right: 10px;">📄</span>
           <h3 style="
             margin: 0;
-            font-size: 18px;
+            font-size: 15px;
             font-weight: 700;
-            color: #FFFFFF;
+            color: #1E3A8A;
           ">계약 한눈에 보기</h3>
         </div>
         <div style="padding: 0;">
@@ -901,13 +922,13 @@
 
     const warningBox = document.createElement('div');
     warningBox.style.cssText = `
-      margin: 24px auto;
+      margin: 20px auto;
       max-width: 680px;
       background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
       border: 2px solid #F59E0B;
       border-radius: 12px;
       padding: 16px 18px;
-      box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
     `;
 
     warningBox.innerHTML = `
@@ -925,7 +946,7 @@
         ">⚠️</div>
         <h4 style="
           margin: 0;
-          font-size: 16px;
+          font-size: 15px;
           font-weight: 700;
           color: #92400E;
         ">계약 전 반드시 확인하세요!</h4>
@@ -1351,6 +1372,13 @@
       if (deedInput) deedInput.value = "";
       if (contractInput) contractInput.value = "";
 
+      // 분석 결과 캐시 초기화
+      analysisResults.phase1 = null;
+      analysisResults.phase2 = null;
+      analysisResults.phase3 = null;
+      analysisResults.finalAnalysis = null;
+      console.log('[계약 취소] 분석 결과 캐시 초기화 완료');
+
       // 화면을 1번 탭(Phase 1: 등기부등본 분석)으로 초기화
       goToStep(1);
     } catch (e) {
@@ -1589,14 +1617,49 @@
     }
 
     // 해당 Step이 속한 Phase의 탭/패널 갱신
-    updateProgressIndicator(STEP_TO_PHASE[stepNumber] || 1);
+    const phaseNumber = STEP_TO_PHASE[stepNumber] || 1;
+    updateProgressIndicator(phaseNumber);
+
+    // 저장된 분석 결과가 있으면 다시 렌더링 (Step 번호 전달)
+    restorePhaseResults(phaseNumber, stepNumber);
 
     // 스크롤 최상단으로
     const scrollArea = document.getElementById('chat-scroll-area');
     if (scrollArea) scrollArea.scrollTop = 0;
   }
 
-  // phaseNumber(1~4)에 해당하는 Phase 패널만 보여주고, 상단 Phase 탭의
+  // Phase로 돌아갈 때 저장된 분석 결과를 다시 렌더링
+  // stepNumber를 받아서 Step별로 다른 내용을 렌더링
+  function restorePhaseResults(phaseNumber, stepNumber) {
+    if (phaseNumber === 1 && analysisResults.phase1) {
+      // Step 2: 등기부등본 분석 결과 복원
+      if (stepNumber === 2) {
+        console.log('[결과 복원] Step 2 - 등기부등본 분석 결과 복원');
+        renderAnalyzeResult(analysisResults.phase1);
+      }
+    } else if (phaseNumber === 2 && analysisResults.phase2) {
+      // Step 4: 계약서 분석 결과 복원 (계약서 요약, 특약사항)
+      if (stepNumber === 4) {
+        console.log('[결과 복원] Step 4 - 계약서 분석 결과 복원');
+        // 계약서 핵심 정보만 렌더링 (교차검증/최종분석 제외)
+        renderContractSummaryOnly(analysisResults.phase2);
+      }
+      // Step 5: 교차검증 + 최종 분석 결과 복원
+      else if (stepNumber === 5) {
+        console.log('[결과 복원] Step 5 - 교차검증 + 최종 분석 결과 복원');
+        // 전체 계약서 분석 결과 렌더링 (교차검증 포함)
+        renderCrossCheckAndFinalAnalysis(analysisResults.phase2);
+      }
+    } else if (phaseNumber === 3 && analysisResults.phase3) {
+      // Step 6: 체크리스트 결과 복원
+      if (stepNumber === 6) {
+        console.log('[결과 복원] Step 6 - 체크리스트 결과 복원');
+        // 체크리스트는 loadChecklistAndGoToStep6()에서 이미 로드됨
+      }
+    }
+  }
+
+  // phaseNumber(1~4)에 해당하는 Phase 패널만 보여주고, 상단 진행상황바의
   // 진행 중/완료/대기 상태를 갱신합니다.
   function updateProgressIndicator(phaseNumber) {
     document.querySelectorAll('.phase-panel').forEach(el => {
@@ -1604,6 +1667,25 @@
       el.classList.toggle('hidden', phase !== phaseNumber);
     });
 
+    // Step Progress Bar 업데이트
+    document.querySelectorAll('.step').forEach(el => {
+      const phase = Number(el.dataset.phaseIndex);
+      el.classList.remove('active', 'completed');
+
+      if (phase === phaseNumber) {
+        el.classList.add('active');
+      } else if (phase < phaseNumber) {
+        el.classList.add('completed');
+      }
+    });
+
+    // Step Line 업데이트 (완료된 단계 사이의 선을 채움)
+    document.querySelectorAll('.step-line').forEach((line, index) => {
+      // line은 step 사이에 있으므로 index+1번째 step이 완료되었으면 line도 완료
+      line.classList.toggle('completed', index + 1 < phaseNumber);
+    });
+
+    // 기존 phase-tab 스타일 지원 (하위 호환)
     document.querySelectorAll('.phase-tab').forEach(el => {
       const phase = Number(el.dataset.phaseIndex);
       const statusEl = el.querySelector('.phase-tab-status');
@@ -1675,6 +1757,22 @@
     if (qaBtn) qaBtn.addEventListener('click', showQaView);
   }
 
+  // Step Progress Bar 클릭 이벤트 초기화
+  function initStepProgress() {
+    document.querySelectorAll('.step').forEach(stepEl => {
+      stepEl.addEventListener('click', () => {
+        const phaseIndex = Number(stepEl.dataset.phaseIndex);
+        if (phaseIndex) {
+          // Phase 번호를 Step 번호로 변환
+          // Phase 1 -> Step 1, Phase 2 -> Step 3, Phase 3 -> Step 6
+          const PHASE_TO_STEP = { 1: 1, 2: 3, 3: 6 };
+          const stepNumber = PHASE_TO_STEP[phaseIndex] || 1;
+          goToStep(stepNumber);
+        }
+      });
+    });
+  }
+
   function initWizardActions() {
     // Step 2 버튼
     const step2Next = document.getElementById('step-2-next-btn');
@@ -1722,6 +1820,9 @@
 
       const data = await res.json();
       console.log('[Step 5] 최종 분석 결과:', data);
+
+      // 최종 분석 결과 캐시에 저장
+      analysisResults.finalAnalysis = data;
 
       // Step 5 패널에 결과 렌더링
       renderFinalAnalysis(data);
@@ -2147,6 +2248,49 @@
 
     // 최종 분석 3종 (위험도 분석 / 보증보험 가입예상 / AI 종합의견) - 교차검증 결과 화면 아래에 이어서 표시
     fetchAndRenderFinalAnalysis();
+
+    // 분석 결과 저장 (Phase 2)
+    analysisResults.phase2 = data;
+  }
+
+  // Step 4용: 계약서 요약과 특약사항만 렌더링 (교차검증/최종분석 제외)
+  function renderContractSummaryOnly(data) {
+    console.log("=== renderContractSummaryOnly 호출됨 (Step 4) ===");
+
+    // 계약서 핵심 정보 (표 형식)
+    if (data.contract_details) {
+      renderContractDetailsTable(data.contract_details, data.clause_risks);
+    }
+
+    // 계약 전 확인사항 (경고 박스)
+    if (data.contract_summary) {
+      renderChecklistWarning(data.contract_summary);
+    }
+
+    // 필수 기재사항
+    if (data.missing_fields) {
+      renderMissingFields(data.missing_fields);
+    }
+
+    // 특약사항 검토 (위험 조항만 표시)
+    renderClauseRisks(data.clause_risks);
+  }
+
+  // Step 5용: 교차검증과 최종 분석 결과 렌더링
+  function renderCrossCheckAndFinalAnalysis(data) {
+    console.log("=== renderCrossCheckAndFinalAnalysis 호출됨 (Step 5) ===");
+
+    // 교차검증 결과 (상세 항목 포함)
+    renderCrossCheckResult(data.cross_check_result, data.cross_check_items);
+
+    // 최종 분석 결과가 캐시되어 있으면 재사용, 없으면 API 호출
+    if (analysisResults.finalAnalysis) {
+      console.log('[결과 복원] 캐시된 최종 분석 결과 사용');
+      renderFinalAnalysis(analysisResults.finalAnalysis);
+    } else {
+      console.log('[API 호출] 최종 분석 결과 요청');
+      fetchAndRenderFinalAnalysis();
+    }
   }
 
   // ============================================
@@ -2158,6 +2302,10 @@
       const res = await fetch('/final-analysis', { method: 'POST' });
       if (!res.ok) throw new Error('최종 분석 요청이 실패했습니다.');
       const data = await res.json();
+
+      // 최종 분석 결과 캐시에 저장
+      analysisResults.finalAnalysis = data;
+
       renderFinalAnalysis(data);
     } catch (e) {
       console.error('최종 분석 실패:', e);
@@ -2274,6 +2422,7 @@
     initWizardActions();
     initAccordions();
     initSidebarNav();
+    initStepProgress(); // Step Progress Bar 클릭 이벤트 초기화
 
     // 용어사전 로드 (F-2)
     loadGlossary();
