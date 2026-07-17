@@ -1,10 +1,11 @@
 # [NODES] B담당. C의 question_node.py는 이 파일과 독립. state.py 건드리지 않음.
 #
-# 참고: calculate_risk_ratio()의 매개변수명은 최초 사양서에는 한국어(채권최고액, 시세)로
-# 적혀 있었으나, CLAUDE.md "변수·함수명 통일 기준"에 따라 max_claim_amount / market_price /
-# senior_claim_amount 영문명으로 통일했습니다. (A/B/C 간 연동 깨짐 방지)
+# 참고: calculate_jeonse_ratio()/calculate_risk_ratio()는 CLAUDE.md v3 기준으로
+# 사용자 입력 시세를 완전히 제거하고, market_service.py가 조회해 캐시한 동일한
+# market_price 하나만 받는다. (A/B/C 간 연동 깨짐 방지를 위해 파라미터명 통일)
 
 import json
+import os
 import re
 from datetime import datetime
 from typing import Optional
@@ -154,24 +155,44 @@ def summarize_registry_ocr(registry_text: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 1. calculate_risk_ratio - 순수 계산 함수 (LLM 미사용, 규칙기반)
+# 1. calculate_jeonse_ratio / calculate_risk_ratio - 순수 계산 함수 (LLM 미사용, 규칙기반)
+#
+# CLAUDE.md v3: 사용자 입력 시세는 완전히 제거하고, 두 함수 모두
+# market_service.py에서 조회해 캐시해 둔 동일한 실거래가(market_price) 하나만 받는다.
+# market_price가 None이면(조회 실패) 계산을 생략하고 "계산 불가" 상태(None)를 반환한다.
 # ---------------------------------------------------------------------------
-def calculate_risk_ratio(
-    max_claim_amount: float,
-    market_price: float,
-    senior_claim_amount: float = 0.0,
+def calculate_jeonse_ratio(
+    deposit_amount: float,
+    market_price: Optional[float],
 ) -> Optional[float]:
     """
-    근저당 위험 비율을 계산합니다.
-    비율 = (채권최고액 + 선순위 금액) / 시세 * 100
+    전세가율을 계산합니다.
+    전세가율 = (전세보증금 / 매매시세) * 100
 
-    market_price가 없거나 0 이하이면 비율 계산을 생략하고 None을 반환한다.
+    market_price가 None이면(실거래가 조회 실패) 계산 불가 상태로 None을 반환한다.
+    """
+    if market_price is None or market_price <= 0:
+        return None
+
+    return deposit_amount / market_price * 100
+
+
+def calculate_risk_ratio(
+    deposit_amount: float,
+    max_claim_amount: float,
+    market_price: Optional[float],
+) -> Optional[float]:
+    """
+    위험 비율을 계산합니다.
+    위험비율 = (전세보증금 + 채권최고액(선순위 근저당)) / 매매시세 * 100
+
+    market_price가 None이면(실거래가 조회 실패) 계산 불가 상태로 None을 반환한다.
     (CLAUDE.md MVP 범위 규칙: 이 경우 근저당·압류 존재 여부만 안내)
     """
     if market_price is None or market_price <= 0:
         return None
 
-    return (max_claim_amount + senior_claim_amount) / market_price * 100
+    return (deposit_amount + max_claim_amount) / market_price * 100
 
 
 # ---------------------------------------------------------------------------
@@ -278,46 +299,29 @@ def analyze_risk(state: ContractState) -> ContractState:
             print(f"[DEBUG] nodes.py - max_claim_amount 추출 실패. raw_text 길이: {len(raw_text)}")
 
     # 압류/가압류가 감지된 경우: 별도 처리
-    market_price = state.get("market_price", 0.0)
-    senior_claim_amount = state.get("senior_claim_amount", 0.0)
+    # CLAUDE.md v3: 전세가율/위험비율은 이제 계약서(보증금) 단계까지 끝난 뒤
+    # F1(final-analysis)에서 calculate_jeonse_ratio()/calculate_risk_ratio()로 계산한다.
+    # Phase1(등기부등본 분석) 시점에는 아직 deposit_amount(보증금)가 없으므로 여기서는
+    # 비율을 계산하지 않고 risk_ratio=None으로 둔다.
     risk_ratio = None
 
-    print(f"[DEBUG] nodes.py - market_price: {market_price}, senior_claim_amount: {senior_claim_amount}, max_claim_amount: {max_claim_amount}")
+    print(f"[DEBUG] nodes.py - max_claim_amount: {max_claim_amount}")
     print(f"[DEBUG] nodes.py - seizure_detected: {seizure_detected}")
 
     if seizure_detected:
         # 압류/가압류가 있으면 비율 계산 건너뛰고 위험으로 처리
         risk_level = "위험"
-        risk_ratio = None  # 비율 계산하지 않음
         if "압류" not in " ".join(risk_items):  # 중복 방지
             risk_items.append("⚠️ 압류·가압류·가처분이 감지되었습니다. 계약 전 반드시 전문가와 상담하세요.")
         print(f"[DEBUG] nodes.py - 압류 감지 → risk_level='위험', risk_ratio=None")
     elif max_claim_amount:
-        # 일반 케이스: 근저당 비율 계산
-        ratio = calculate_risk_ratio(
-            max_claim_amount=float(max_claim_amount),
-            market_price=market_price,
-            senior_claim_amount=senior_claim_amount,
-        )
-        if ratio is not None:
-            risk_ratio = ratio
-            risk_items = risk_items + [f"근저당·선순위 비율(참고용): 시세 대비 약 {ratio:.1f}% 입니다."]
-
-            # 비율 기반으로 위험도 재계산 (규칙 기반)
-            # 0~30%: 안전 (안전)
-            # 30~70%: 주의 (주의)
-            # 70% 이상: 위험 (위험)
-            if ratio < 30:
-                risk_level = "안전"
-            elif ratio < 70:
-                risk_level = "주의"
-            else:
-                risk_level = "위험"
-
-            print(f"[DEBUG] nodes.py - ratio 계산됨: {ratio} -> risk_level: {risk_level}")
-        else:
-            risk_items = risk_items + ["시세 정보가 없어 비율 계산은 생략하고, 근저당 설정 여부만 안내드려요."]
-            print(f"[DEBUG] nodes.py - ratio 계산 실패 (None)")
+        # 근저당이 확인된 경우: 정확한 비율은 계약서의 보증금이 확정된 뒤(F1)에 계산하고,
+        # Phase1에서는 근저당 설정 사실만 안내한다.
+        risk_items = risk_items + [
+            f"근저당이 설정되어 있습니다 (채권최고액 약 {float(max_claim_amount):,.0f}원). "
+            "정확한 위험 비율은 계약서 검토 후 종합 분석 단계에서 확인할 수 있어요."
+        ]
+        print(f"[DEBUG] nodes.py - max_claim_amount 확인됨, 비율 계산은 final-analysis로 이연")
     else:
         # 압류도 없고 채권최고액도 추출되지 않은 경우
         print(f"[DEBUG] nodes.py - max_claim_amount 없음, seizure_detected=False")
@@ -717,93 +721,346 @@ def compare_clauses(state: ContractState) -> ContractState:
 
 
 # ---------------------------------------------------------------------------
-# 6. cross_check - 등기부등본 vs 계약서 이름 대조 (규칙기반, LLM 미사용)
+# 6. cross_check - 등기부등본 vs 계약서 3항목(소유자/주민등록번호앞자리/부동산주소) 대조
+#    (규칙기반, LLM 미사용)
 # ---------------------------------------------------------------------------
-def _normalize_name(name: str) -> str:
-    """이름 비교를 위한 정규화 (공백 제거)"""
-    return re.sub(r"\s+", "", name or "")
+def _normalize_text(value: str) -> str:
+    """비교를 위한 정규화 (공백 제거)"""
+    return re.sub(r"\s+", "", value or "")
+
+
+def _compare_field(a: str, b: str) -> str:
+    """
+    두 값을 정규화 후 비교해 "일치"/"불일치"/"비교불가" 중 하나를 반환한다.
+    둘 중 하나라도 비어 있으면(OCR 미추출 등) 비교 자체가 불가능하므로 "비교불가".
+    """
+    norm_a = _normalize_text(a)
+    norm_b = _normalize_text(b)
+
+    if not norm_a or not norm_b:
+        return "비교불가"
+
+    return "일치" if norm_a == norm_b else "불일치"
 
 
 def cross_check(state: ContractState) -> ContractState:
     """
-    owner_name(등기부 소유자)과 landlord_name(계약서 임대인)을 텍스트 유사도로 비교한다.
-    LLM을 사용하지 않는 규칙기반 함수. (CLAUDE.md MVP 범위: tenant_name은 비교 대상 아님)
-    """
-    owner_name = _normalize_name(state.get("owner_name", ""))
-    landlord_name = _normalize_name(state.get("landlord_name", ""))
+    등기부등본과 계약서의 3개 항목(소유자, 주민등록번호 앞자리, 부동산 주소)을 대조한다.
+    각 항목은 "일치"/"불일치"/"비교불가" 중 하나로 판정한다.
+    LLM을 사용하지 않는 규칙기반 함수.
 
-    if not owner_name or not landlord_name:
-        state["cross_check_result"] = "등기부등본과 계약서 중 한 쪽의 이름 정보가 없어 대조할 수 없어요. 두 문서를 모두 업로드해주세요."
+    비교 대상 state 필드:
+      - 소유자: owner_name(등기부 소유자) ↔ landlord_name(계약서 임대인)
+      - 주민등록번호 앞자리: owner_rrn_prefix(등기부) ↔ landlord_rrn_prefix(계약서)
+      - 부동산 주소: registry_address(등기부) ↔ contract_address(계약서)
+    아직 OCR로 추출되지 않은 필드는 빈 문자열이며, 이 경우 해당 항목만 "비교불가"로 처리하고
+    나머지 항목은 정상적으로 비교한다.
+    """
+    owner_result = _compare_field(state.get("owner_name", ""), state.get("landlord_name", ""))
+    rrn_result = _compare_field(state.get("owner_rrn_prefix", ""), state.get("landlord_rrn_prefix", ""))
+    address_result = _compare_field(state.get("registry_address", ""), state.get("contract_address", ""))
+
+    state["cross_check_items"] = {
+        "owner": owner_result,
+        "rrn": rrn_result,
+        "address": address_result,
+    }
+
+    if owner_result == "비교불가" and rrn_result == "비교불가" and address_result == "비교불가":
+        state["cross_check_result"] = (
+            "등기부등본과 계약서 중 한 쪽의 소유자·주민등록번호·주소 정보가 없어 대조할 수 없어요. "
+            "두 문서를 모두 업로드해주세요."
+        )
         return state
 
-    if owner_name == landlord_name:
-        state["cross_check_result"] = "이름이 일치해요."
-    else:
+    mismatches = []
+    if owner_result == "불일치":
+        mismatches.append("소유자(임대인) 이름")
+    if rrn_result == "불일치":
+        mismatches.append("주민등록번호 앞자리")
+    if address_result == "불일치":
+        mismatches.append("부동산 주소")
+
+    if mismatches:
         # "사기"라는 단어는 절대 사용하지 않고, 위임장 확인 문구를 반드시 포함
         state["cross_check_result"] = (
-            "등기부등본상 소유자와 계약서상 임대인의 이름이 달라요. "
+            f"등기부등본과 계약서의 {', '.join(mismatches)}이(가) 달라요. "
             "대리 계약일 수 있으니 위임장을 확인하세요."
         )
+    else:
+        state["cross_check_result"] = "확인 가능한 항목이 모두 일치해요."
 
     return state
 
 
 # ---------------------------------------------------------------------------
-# 7. get_guide - 단계별 안내 생성 (RAG + F-10 기한 정보 결합)
+# 6-1. estimate_guarantee_insurance - 보증보험 가입 "가능성 참고" 규칙판정
+#      (규칙기반, LLM 미사용)
+#
+# ⚠️ 중요: 이 함수는 보증보험 가입 가능 여부를 확정/판정하는 기능이 아니다.
+# HUG(주택도시보증공사)·HF(한국주택금융공사)·SGI(서울보증보험) 등 보증기관은
+# 여기서 다루지 않는 심사 기준(선순위 임차인 보증금, 공시가격 대비 전세금 비율,
+# 신청인 신용도 등)까지 종합해 자체 심사로 최종 승인 여부를 결정한다.
+# 이 함수는 등기부등본·건물 리포트·교차검증 결과로 확인 가능한 4가지 항목만으로
+# "계약 전에 무엇을 더 확인해야 하는지"를 안내하는 참고용 규칙판정이며,
+# 안내 톤을 "단정"이 아닌 "확인 필요"로 유지해야 한다 (CLAUDE.md 원칙).
 # ---------------------------------------------------------------------------
-# Phase별 안내 초점 (VALID_STAGES와 동일한 문자열을 키로 사용)
-_STAGE_GUIDE_FOCUS = {
-    "등기부등본분석중": "등기부등본을 업로드해 소유자, 근저당·전세권·압류 등 위험 요소를 확인하는 Phase 1 단계",
-    "계약서검토중": "계약서를 업로드해 필수 기재사항 누락 여부와 특약 조항의 위험도를 검토하는 Phase 2 단계",
-    "체크리스트진행중": "계약금·잔금 지급, 전입신고, 확정일자, 보증보험 가입 등 계약 진행 절차를 하나씩 확인하는 Phase 3 단계",
-    "리포트추출중": "지금까지의 분석 내용을 정리해 최종 계약 리포트를 추출하는 Phase 4 단계",
-    "계약취소": "계약 진행을 중단하는 단계. 업로드된 등기부등본·계약서 원본과 진행 데이터가 모두 삭제됨",
-}
+
+# 규칙 판정과 무관하게 항상 함께 안내하는 확인 필요 목록 (체크 여부 아님, 안내용 리스트 고정)
+_GUARANTEE_INSURANCE_NEEDS_CHECK = [
+    "선순위 임차인 보증금",
+    "공시가격 대비 전세금",
+    "보증기관(HUG/HF/SGI) 심사 기준",
+]
+
+# 최종 판단은 사용자가 아닌 보증기관 몫이라는 점을 항상 함께 전달하는 고정 고지문
+_GUARANTEE_INSURANCE_DISCLAIMER = (
+    "최종 가입 여부는 HUG·HF·SGI 등 보증기관의 심사 결과에 따라 결정됩니다"
+)
+
+
+def estimate_guarantee_insurance(
+    seizure_detected: bool,
+    has_max_claim_amount: bool,
+    is_violation_building: bool,
+    owner_match: bool,
+) -> dict:
+    """
+    등기부등본·건물 리포트·교차검증 결과 4가지로 보증보험 가입 "참고용" 등급을 안내한다.
+    가입 가능 여부를 확정하는 기능이 아니라, 계약 전에 확인해야 할 것을 안내하는
+    구조임을 유의할 것 (level은 참고 등급일 뿐, 승인/거절 판정이 아님).
+
+    Args:
+        seizure_detected: 등기부등본상 압류/가압류/가처분 감지 여부 (registry_data 기반)
+        has_max_claim_amount: 등기부등본상 근저당(채권최고액) 설정 여부 (registry_data 기반)
+        is_violation_building: 위반건축물 여부 (building_data 기반)
+        owner_match: 등기부등본 소유자 ↔ 계약서 임대인 일치 여부 (cross_check() 결과 기반)
+
+    규칙 (우선순위: 낮음 판정 조건이 최우선):
+        - 압류있음 또는 위반건축물임 또는 소유자불일치 → "낮음"
+        - (위 조건에 해당 없음) 근저당있음 → "보통"
+        - (위 조건에 해당 없음) 근저당없음 → "높음"
+
+    Returns:
+        {
+            "level": "높음" | "보통" | "낮음",
+            "confirmed": ["✅ 압류 없음", "⚠ 근저당 설정", ...],  # 확인된 사실 목록
+            "needs_check": [...],  # 고정 안내 문구 3개 (체크 여부 아님, 안내 목록)
+            "disclaimer": "최종 가입 여부는 HUG·HF·SGI 등 보증기관의 심사 결과에 따라 결정됩니다"
+        }
+    """
+    confirmed = []
+
+    confirmed.append("✅ 압류 없음" if not seizure_detected else "⚠ 압류·가압류 확인됨")
+    confirmed.append("⚠ 근저당 설정" if has_max_claim_amount else "✅ 근저당 없음")
+    confirmed.append("✅ 위반건축물 아님" if not is_violation_building else "⚠ 위반건축물로 등재됨")
+    confirmed.append("✅ 소유자·임대인 일치" if owner_match else "⚠ 소유자·임대인 불일치")
+
+    if seizure_detected or is_violation_building or not owner_match:
+        level = "낮음"
+    elif has_max_claim_amount:
+        level = "보통"
+    else:
+        level = "높음"
+
+    return {
+        "level": level,
+        "confirmed": confirmed,
+        "needs_check": list(_GUARANTEE_INSURANCE_NEEDS_CHECK),
+        "disclaimer": _GUARANTEE_INSURANCE_DISCLAIMER,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 6-2. generate_final_opinion - AI 최종 종합의견 생성 (LLM 사용)
+#
+# cross_check() 결과 + estimate_guarantee_insurance() 결과 + 위험도 계산 결과를
+# 묶어 3~4문장짜리 종합의견을 만든다. 반드시 ①확인된 사실 → ②주의가 필요한 부분과
+# 그 이유 → ③다음 행동 제안 순서로 구성하고, "안전합니다"처럼 단정적으로 결론
+# 내리는 문구는 절대 쓰지 않는다 (법률 자문이 아닌 체크포인트 안내 톤 유지,
+# CLAUDE.md 원칙).
+# ---------------------------------------------------------------------------
+def generate_final_opinion(
+    cross_check_items: dict,
+    guarantee_result: dict,
+    risk_level: str,
+    risk_ratio: Optional[float],
+) -> str:
+    """
+    등기부등본·계약서 교차검증 결과, 보증보험 가입 참고 등급, 위험도 계산 결과를
+    입력받아 3~4문장의 AI 최종 종합의견을 LLM으로 생성한다.
+
+    Args:
+        cross_check_items: cross_check()가 반환한 state["cross_check_items"]
+            (예: {"owner": "일치", "rrn": "비교불가", "address": "일치"})
+        guarantee_result: estimate_guarantee_insurance()의 반환값
+            (예: {"level": "보통", "confirmed": [...], "needs_check": [...], "disclaimer": "..."})
+        risk_level: 위험도 수준 ("안전"/"주의"/"위험" 등)
+        risk_ratio: calculate_risk_ratio() 결과 (None이면 "계산 불가" 상태)
+
+    Returns:
+        3~4문장의 종합의견 문자열. "안전합니다" 등 단정적 결론은 포함하지 않는다.
+    """
+    owner_status = cross_check_items.get("owner", "비교불가")
+    rrn_status = cross_check_items.get("rrn", "비교불가")
+    address_status = cross_check_items.get("address", "비교불가")
+
+    guarantee_level = guarantee_result.get("level", "확인 어려움")
+    guarantee_confirmed = guarantee_result.get("confirmed", [])
+    guarantee_disclaimer = guarantee_result.get("disclaimer", _GUARANTEE_INSURANCE_DISCLAIMER)
+
+    risk_ratio_text = f"약 {risk_ratio:.1f}%" if risk_ratio is not None else "계산 불가(실거래가 미확인)"
+
+    prompt = f"""너는 사회초년생을 위한 임대차 계약 도우미야.
+아래 분석 결과를 바탕으로 사용자에게 전달할 "AI 최종 종합의견"을 3~4문장으로 작성해줘.
+
+[분석 결과]
+- 교차검증(등기부등본 vs 계약서): 소유자/임대인 이름 {owner_status}, 주민등록번호 앞자리 {rrn_status}, 부동산 주소 {address_status}
+- 보증보험 가입 참고 등급: {guarantee_level} (근거: {guarantee_confirmed})
+- 보증보험 관련 고지: {guarantee_disclaimer}
+- 위험도 분석: {risk_level} (위험 비율 {risk_ratio_text})
+
+[작성 규칙 - 반드시 지킬 것]
+1. 문장은 반드시 아래 순서로 구성할 것:
+   ① 확인된 사실 (교차검증·위험도 분석에서 실제로 확인된 내용을 사실 그대로)
+   ② 주의가 필요한 부분과 그 이유 (불일치·근저당·위반건축물 등이 있다면 왜 주의해야 하는지)
+   ③ 다음에 할 행동 제안 (예: 계약금 송금 전 최신 등기부등본 재확인, 위임장 확인 등 구체적 행동)
+2. "안전합니다", "문제없습니다", "위험합니다" 같은 단정적 결론은 절대 쓰지 말 것.
+   이것은 법률 자문이 아니라 체크포인트 안내라는 톤을 유지할 것.
+3. "사기"라는 단어는 쓰지 말 것.
+4. 전체 3~4문장, 존댓말로 작성할 것.
+5. 다른 설명이나 머리말 없이 종합의견 본문만 반환할 것.
+
+[예시 톤]
+"현재 등기부등본과 계약서를 기준으로 확인한 결과, 압류·가압류는 발견되지 않았고 계약서와 소유자 정보도 일치합니다.
+다만 근저당권이 설정되어 있으므로 보증기관 심사 결과에 따라 가입 가능 여부가 달라질 수 있습니다.
+계약금 송금 전 최신 등기부등본을 다시 확인하시길 권장합니다."
+"""
+
+    opinion_text = _invoke_llm(prompt)
+    return opinion_text.strip()
+
+
+# ---------------------------------------------------------------------------
+# 7. get_guide - Phase 3(체크리스트진행중) 절차 안내 리스트 생성
+#    (규칙기반, LLM 미사용)
+#
+# ⚠️ 이 함수는 사용자의 자연어 입력을 해석해서 상태(stage 등)를 바꾸는 로직이 아니다.
+# 절차 완료 처리는 C가 만드는 체크박스(버튼) 클릭으로만 이루어지므로, 여기서는
+# "완료했어" 같은 자연어를 감지하지 않는다. get_guide()는 A의 schedule/deadlines.py가
+# 계산한 절차명 + D-Day(또는 고정 날짜) 목록을 받아, data/contract_guide.md에서 같은
+# 절차명의 안내문(필요 서류·놓치면 생기는 문제)을 찾아 합친 뒤, 전체 절차 리스트를
+# 한 번에 반환한다.
+# ---------------------------------------------------------------------------
+
+_CONTRACT_GUIDE_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "contract_guide.md"
+)
+
+# ddays 결과를 아직 확인할 수 없을 때(입주일·잔금일 미입력 등) 대신 보여줄 안내 문구.
+# 절차 리스트 자체는 항상 보여주고, 일정만 "확인 필요" 상태로 표시한다.
+_SCHEDULE_UNKNOWN_NOTICE = "일정 미확인 (입주일·잔금일을 입력하면 D-Day가 표시돼요)"
+
+
+def _parse_contract_guide(path: str = _CONTRACT_GUIDE_PATH) -> dict:
+    """
+    data/contract_guide.md를 절차명(## 헤더) 기준으로 파싱해
+    {"절차명": {"required_documents": "...", "risk_if_missed": "..."}} 형태로 반환한다.
+    파일이 없거나 형식이 어긋난 섹션은 건너뛴다 (없는 필드는 빈 문자열).
+    """
+    guide_map = {}
+
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return guide_map
+
+    for section in re.split(r"(?m)^##\s+", text)[1:]:
+        lines = section.strip().splitlines()
+        if not lines:
+            continue
+
+        procedure_name = lines[0].strip()
+        body = "\n".join(lines[1:])
+
+        doc_match = re.search(r"필요\s*서류\s*:\s*(.+)", body)
+        risk_match = re.search(r"놓치면\s*생기는\s*문제\s*:\s*(.+)", body)
+
+        guide_map[procedure_name] = {
+            "required_documents": doc_match.group(1).strip() if doc_match else "",
+            "risk_if_missed": risk_match.group(1).strip() if risk_match else "",
+        }
+
+    return guide_map
+
+
+def _normalize_ddays(deadlines) -> list:
+    """
+    A의 schedule/deadlines.py 결과를 [{"procedure": "절차명", "schedule": "D-Day 또는 날짜"}]
+    형태로 표준화한다.
+
+    calculate_ddays()가 절차명·D-Day를 담은 list[dict]를 반환하면 그대로 사용하고,
+    (현재 시점 schedule/deadlines.py에 있는) calculate_deadlines()의
+    {"절차명": "날짜 (설명)"} 형태의 dict도 함께 지원해 어느 쪽이 연결되어도 깨지지 않게 한다.
+    """
+    items = []
+
+    if not deadlines:
+        return items
+
+    if isinstance(deadlines, list):
+        for entry in deadlines:
+            if not isinstance(entry, dict):
+                continue
+            procedure = entry.get("procedure") or entry.get("절차명") or entry.get("name")
+            schedule = entry.get("d_day") or entry.get("date") or entry.get("schedule") or entry.get("기한")
+            if procedure:
+                items.append({"procedure": str(procedure), "schedule": str(schedule or _SCHEDULE_UNKNOWN_NOTICE)})
+    elif isinstance(deadlines, dict):
+        for procedure, schedule in deadlines.items():
+            if procedure == "notice":  # calculate_deadlines()의 공통 안내 문구는 절차 항목이 아님
+                continue
+            items.append({"procedure": procedure, "schedule": schedule})
+
+    return items
 
 
 def get_guide(state: ContractState) -> ContractState:
     """
-    현재 단계(stage)와 위험도(risk_level)에 맞는 안내 문서를 검색하고,
-    (있다면) A의 schedule/deadlines.py 결과인 state['deadlines']를 함께 참고해
-    단계별 안내 메시지를 생성한다. 이 함수는 상태를 변경하지 않는다 (guide 필드만 채움).
+    Phase 3(체크리스트진행중) 절차 안내 리스트를 생성해 state["guide"]에 저장한다.
 
-    v2: 9단계 State → 4-Phase(등기부등본분석중/계약서검토중/체크리스트진행중/리포트추출중) +
-    전역 계약취소 구조로 안내 로직을 재작성함 (CLAUDE.md 참조).
+    입력: state["deadlines"] (A의 schedule/deadlines.py 결과. 절차명 + D-Day/날짜 포함)
+    처리: 절차명별로 data/contract_guide.md에서 필요 서류·놓치면 생기는 문제를 찾아
+          "절차명 + D-Day(또는 날짜) + 필요 서류 + 이 절차를 놓치면 생기는 문제"를 하나로 합침
+    출력: state["guide"] = 전체 절차 리스트 (항목 하나씩이 아니라 한 번에 전부 반환)
+          [{"procedure": "전입신고", "schedule": "2024-01-15 (...)",
+            "required_documents": "...", "risk_if_missed": "..."}, ...]
     """
-    stage = state.get("stage", "")
-    risk_level = state.get("risk_level", "")
     deadlines = state.get("deadlines", {})
-    stage_focus = _STAGE_GUIDE_FOCUS.get(stage, "")
+    guide_map = _parse_contract_guide()
+    ddays_items = _normalize_ddays(deadlines)
 
-    query = f"{stage} {risk_level}"
-    docs = search_relevant_docs(query, category=None)
+    if not ddays_items:
+        # 아직 일정 계산에 필요한 입주일·잔금일이 입력되지 않았어도, 어떤 절차를
+        # 준비해야 하는지는 미리 보여준다 (일정만 "확인 필요" 상태로 표시).
+        ddays_items = [
+            {"procedure": procedure, "schedule": _SCHEDULE_UNKNOWN_NOTICE}
+            for procedure in guide_map.keys()
+        ]
 
-    deadline_note = ""
-    if deadlines:
-        deadline_note = f"\n\n[참고 기한 정보 - 공식 확인 필요]\n{deadlines}"
+    guide_list = []
+    for item in ddays_items:
+        procedure = item["procedure"]
+        info = guide_map.get(procedure, {})
+        guide_list.append({
+            "procedure": procedure,
+            "schedule": item["schedule"],
+            "required_documents": info.get("required_documents") or "확인 필요",
+            "risk_if_missed": info.get("risk_if_missed") or "확인 필요",
+        })
 
-    if stage == "계약취소":
-        prompt = f"""사용자가 방금 계약 진행을 취소했어. 이 단계는 '{stage_focus}'야.
-업로드했던 등기부등본·계약서 원본이 삭제되고, 처음(Phase 1: 등기부등본 분석)부터 다시 시작할 수 있다는 점을
-쉬운 말로 안내해줘. 법률 자문이 아닌 안내 톤을 유지하고, 사용자를 안심시키는 문구로 마무리해줘.
-"""
-    else:
-        prompt = f"""사용자는 지금 '{stage}' 단계에 있어. 이 단계는 '{stage_focus}'이고,
-계약 위험도는 '{risk_level}'로 분석됐어.
-아래 검색된 참고 문서를 바탕으로, 사용자가 지금 이 단계에서 무엇을 확인하고 준비해야 하는지
-쉬운 말로 단계별 안내를 작성해줘.
-
-기한 정보가 있다면 "보증보험 가입 조건을 확인해보세요"처럼 실행 가능한 안내로 녹여서 포함하고,
-일정 관련 안내에는 반드시 "공식 확인 필요" 문구를 포함해줘.
-법률 자문이 아닌 체크포인트 안내 톤을 유지해줘.
-
-[참고 문서]
-{docs}
-{deadline_note}
-"""
-    guide_text = _invoke_llm(prompt)
-
-    state["guide"] = guide_text
+    state["guide"] = guide_list
     return state
 
 
