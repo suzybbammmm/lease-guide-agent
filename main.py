@@ -74,7 +74,8 @@ class AnalyzeResponse(BaseModel):
     contract_ocr_data: Optional[dict] = None  # 계약서 OCR 원시 데이터
     registry_summary: Optional[dict] = None  # 등기부등본 LLM 요약 (표제부/갑구/을구)
     clause_risks: list = []  # 특약 위험도 분석 결과 (F-5)
-    cross_check_result: str = ""  # 교차검증 결과 (F-6)
+    cross_check_result: str = ""  # 교차검증 결과 메시지 (F-6)
+    cross_check_items: Optional[dict] = None  # 교차검증 항목별 상세 결과 (owner, rrn, address)
     contract_details: Optional[dict] = None  # 계약서 핵심 정보 (표 형식 UI용)
     registry_data: Optional[dict] = None  # 등기부등본 핵심 정보 (주소·채권최고액·압류·소유자, Day2)
     building_data: Optional[dict] = None  # 건물 리포트 (위반건축물 여부, Day2)
@@ -97,6 +98,12 @@ class FinalAnalysisResponse(BaseModel):
     risk_analysis: dict  # 위험도 분석 결과 (risk_ratio 등)
     insurance_estimate: dict  # 보증보험 가입예상
     final_opinion: str  # AI 최종 종합의견
+
+
+class ChecklistResponse(BaseModel):
+    """체크리스트 가이드 (Phase 3)"""
+    guide: list  # 절차별 가이드 리스트
+    deadlines: dict  # D-Day 정보
 
 
 # ============================================
@@ -162,9 +169,7 @@ def _collect_low_confidence_fields(ocr_result: dict) -> list:
 @app.post("/analyze", response_model=AnalyzeResponse)
 async def analyze_contract(
     registry_file: Optional[UploadFile] = File(None),
-    contract_file: Optional[UploadFile] = File(None),
-    market_price: float = Form(0.0),
-    senior_claim_amount: float = Form(0.0)
+    contract_file: Optional[UploadFile] = File(None)
 ):
     """
     업로드된 등기부등본(registry_file)/계약서(contract_file) PDF를 OCR 처리하고
@@ -306,9 +311,19 @@ async def analyze_contract(
 
         # 등기부등본 LLM 요약 생성
         registry_summary = summarize_registry_ocr(registry_result["ocr_result"]["full_text"])
+
+        # 교차검증용 정보 State에 저장
+        if registry_summary:
+            state["owner_name"] = registry_summary.get("owner_name", "")
+            state["owner_rrn_prefix"] = registry_summary.get("owner_rrn_prefix", "")
+            state["registry_address"] = registry_summary.get("registry_address", "")
+            print(f"[INFO] 등기부등본 교차검증 정보 State 저장 완료")
     else:
         state["registry_text"] = ""
         state["registry_uploaded"] = False
+        state["owner_name"] = ""
+        state["owner_rrn_prefix"] = ""
+        state["registry_address"] = ""
 
     # 2. 계약서 처리
     if contract_file is not None:
@@ -442,8 +457,10 @@ async def analyze_contract(
                     break
 
         # 보증금 추출 (개선: 괄호 안 금액 우선, 한글 금액도 대응)
+        # "금 이억칠백만원정 (\207,000,000)" 같은 패턴도 지원
         deposit_patterns = [
-            r"보증금[^0-9]*?\(₩\s*([0-9,]+)\)",  # 괄호 안 숫자 우선 (가장 정확)
+            r"보증금[^0-9]*?\([₩\s\\]*([0-9,]+)\)",  # 괄호 안 숫자 우선 (가장 정확)
+            r"보증금[^0-9]*?금\s*[가-힣]+?\s*\([₩\s\\]*([0-9,]+)\)",  # "보증금 금 이억... (숫자)"
             r"보증금[:\s]*금\s*([0-9,]+)\s*원",
             r"보증금[:\s]*([0-9,]+)\s*원",
         ]
@@ -526,8 +543,6 @@ async def analyze_contract(
 
     # 3. raw_text는 전체 분석 호환용 결합 텍스트로만 사용 (state.py 주석 기준)
     state["raw_text"] = "\n\n".join(combined_texts)
-    state["market_price"] = market_price
-    state["senior_claim_amount"] = senior_claim_amount
     state["low_confidence_fields"] = low_conf_fields
 
     # 4. 그래프 실행 (전체 분석 파이프라인)
@@ -672,10 +687,17 @@ async def analyze_contract(
 
         # ========== Day2: contract_data 구성 (전세가율·위험비율 계산용 보증금 재사용) ==========
         if contract_file is not None and contract_details:
-            deposit_amount = None
-            deposit_raw = (contract_details.get("deposit") or "").replace(",", "")
-            if deposit_raw.isdigit():
-                deposit_amount = float(deposit_raw) / 10000  # 원 → 만원 (market_price·max_claim_amount와 단위 통일)
+            # 보증금: nodes.py의 summarize_contract()에서 저장한 값을 우선 사용
+            deposit_amount = state.get("deposit_amount")
+
+            # nodes.py에서 저장한 값이 없으면 main.py에서 직접 추출한 값 사용
+            if deposit_amount is None:
+                deposit_raw = (contract_details.get("deposit") or "").replace(",", "")
+                if deposit_raw.isdigit():
+                    deposit_amount = float(deposit_raw) / 10000  # 원 → 만원 (market_price·max_claim_amount와 단위 통일)
+                    print(f"[INFO] contract_data - main.py에서 추출한 보증금 사용: {deposit_amount}만원")
+            else:
+                print(f"[INFO] contract_data - nodes.py에서 추출한 보증금 사용: {deposit_amount}만원")
 
             period_start = contract_details.get("period_start")
             period_end = contract_details.get("period_end")
@@ -704,6 +726,7 @@ async def analyze_contract(
             registry_summary=registry_summary,
             clause_risks=result.get("clause_risks", []),
             cross_check_result=result.get("cross_check_result", ""),
+            cross_check_items=result.get("cross_check_items"),  # 항목별 상세 결과 추가
             contract_details=contract_details,
             registry_data=state.get("registry_data"),  # Day2: 등기부등본 핵심 정보 (주소 등)
             building_data=state.get("building_data"),  # Day2: 건물 리포트
@@ -877,12 +900,14 @@ async def get_notifications(id: str):
     contract_date = state.get("contract_date")
     balance_date = state.get("balance_date")
     move_in_date = state.get("move_in_date")
+    contract_end_date = state.get("contract_end_date")
 
     # 2. 기한 계산
     deadlines = calculate_deadlines(
         contract_date=contract_date,
         balance_date=balance_date,
-        move_in_date=move_in_date
+        move_in_date=move_in_date,
+        contract_end_date=contract_end_date
     )
 
     # 3. state에 저장 (B의 get_guide에서 사용)
@@ -997,6 +1022,73 @@ async def perform_final_analysis():
         risk_analysis=risk_analysis,
         insurance_estimate=insurance_estimate,
         final_opinion=final_opinion
+    )
+
+
+# ============================================
+# 엔드포인트 9: POST /checklist - 체크리스트 가이드 (Phase 3)
+# ============================================
+
+@app.post("/checklist", response_model=ChecklistResponse)
+async def get_checklist_guide():
+    """
+    체크리스트 가이드를 반환합니다 (Phase 3).
+
+    처리 순서:
+    1. state["deadlines"] 확인 (없으면 calculate_deadlines 호출)
+    2. get_guide() 호출해서 contract_guide.md 기반 가이드 생성
+    3. guide와 deadlines를 함께 반환
+
+    Returns:
+        ChecklistResponse: {
+            "guide": [
+                {
+                    "procedure": "전입신고",
+                    "schedule": "2024-01-15 (D-7)",
+                    "required_documents": "신분증, 임대차계약서 사본",
+                    "risk_if_missed": "대항력을 상실하여..."
+                },
+                ...
+            ],
+            "deadlines": {
+                "전입신고": "2024-01-15",
+                ...
+            }
+        }
+    """
+    global state
+
+    # 1. deadlines 확인 및 계산
+    if not state.get("deadlines"):
+        contract_date = state.get("contract_date")
+        balance_date = state.get("balance_date")
+        move_in_date = state.get("move_in_date")
+        contract_end_date = state.get("contract_end_date")
+
+        from schedule.deadlines import calculate_deadlines
+        deadlines = calculate_deadlines(
+            contract_date=contract_date,
+            balance_date=balance_date,
+            move_in_date=move_in_date,
+            contract_end_date=contract_end_date
+        )
+        state["deadlines"] = deadlines
+
+    # 2. get_guide() 호출
+    from agent.nodes import get_guide
+    state = get_guide(state)
+
+    # 3. 응답 구성
+    guide = state.get("guide", [])
+    deadlines = state.get("deadlines", {})
+
+    print(f"\n[체크리스트] 가이드 생성 완료")
+    print(f"  - 절차 개수: {len(guide)}")
+    print(f"  - deadlines: {list(deadlines.keys())}")
+
+    return ChecklistResponse(
+        guide=guide,
+        deadlines=deadlines
     )
 
 

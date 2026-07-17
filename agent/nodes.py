@@ -49,7 +49,8 @@ def _invoke_llm(prompt: str) -> str:
 # ---------------------------------------------------------------------------
 def summarize_registry_ocr(registry_text: str) -> dict:
     """
-    등기부등본 OCR 원문을 사용자가 쉽게 이해할 수 있도록 간결하게 정리합니다.
+    등기부등본 OCR 원문을 사용자가 쉽게 이해할 수 있도록 간결하게 정리하고,
+    교차검증에 필요한 정보(소유자 이름, 주민번호 앞자리, 주소)를 추출합니다.
 
     Args:
         registry_text: OCR로 추출된 등기부등본 원문
@@ -59,7 +60,10 @@ def summarize_registry_ocr(registry_text: str) -> dict:
             "title_summary": "표제부 요약 (소재지, 면적 등)",
             "gap_summary": "갑구 요약 (소유자 정보)",
             "eul_summary": "을구 요약 (근저당권 등)",
-            "glossary_terms": [{"term": "근저당권", "definition": "...", "positions": [...]}]
+            "glossary_terms": [{"term": "근저당권", "definition": "...", "positions": [...]}],
+            "owner_name": "소유자 이름",
+            "owner_rrn_prefix": "주민번호 앞 6자리",
+            "registry_address": "표제부 주소"
         }
     """
     from rag.retriever import find_glossary_terms, search_glossary
@@ -69,7 +73,10 @@ def summarize_registry_ocr(registry_text: str) -> dict:
             "title_summary": "표제부 정보를 찾을 수 없습니다.",
             "gap_summary": "갑구 정보를 찾을 수 없습니다.",
             "eul_summary": "을구 정보를 찾을 수 없습니다.",
-            "glossary_terms": []
+            "glossary_terms": [],
+            "owner_name": "",
+            "owner_rrn_prefix": "",
+            "registry_address": ""
         }
 
     prompt = f"""아래는 등기부등본 OCR 원문이야.
@@ -100,11 +107,19 @@ def summarize_registry_ocr(registry_text: str) -> dict:
 6. 과도하게 위험하다고 판단하거나 법률적 결론을 내리지 말고, 등기부등본에 기재된 사실만 설명
 7. 각 항목은 2~3문장 이내로 간결하게 작성
 
+[교차검증용 정보 추출]
+- owner_name: 갑구의 소유자 이름 (예: "홍길동")
+- owner_rrn_prefix: 갑구의 주민번호 앞 6자리 (예: "800101")
+- registry_address: 표제부의 전체 주소 (예: "서울특별시 강남구 역삼동 128-5 아파트 302동 1203호")
+
 반환 형식 (JSON만):
 {{
-  "title_summary": "표제부 요약 (예: 이 부동산은 서울특별시 강남구 역삼동에 위치한 다세대주택 401호입니다. 전유면적은 45.30㎡입니다.)",
-  "gap_summary": "갑구 요약 (예: 현재 등기상 소유자는 홍길동님(800101)이며, 2020년 5월 12일에 소유권을 취득했습니다.)",
-  "eul_summary": "을구 요약 (예: 신한은행 명의로 8,000만원의 근저당권이 설정되어 있습니다.)"
+  "title_summary": "표제부 요약",
+  "gap_summary": "갑구 요약",
+  "eul_summary": "을구 요약",
+  "owner_name": "소유자 이름",
+  "owner_rrn_prefix": "주민번호 앞 6자리",
+  "registry_address": "표제부 주소"
 }}
 
 등기부등본 원문:
@@ -119,14 +134,79 @@ def summarize_registry_ocr(registry_text: str) -> dict:
             "title_summary": "요약 생성 실패",
             "gap_summary": "요약 생성 실패",
             "eul_summary": "요약 생성 실패",
-            "glossary_terms": []
+            "glossary_terms": [],
+            "owner_name": "",
+            "owner_rrn_prefix": "",
+            "registry_address": ""
         }
+
+    # LLM 응답에서 기본 정보 추출
+    owner_name = parsed.get("owner_name", "")
+    owner_rrn_prefix = parsed.get("owner_rrn_prefix", "")
+    registry_address = parsed.get("registry_address", "")
+
+    # LLM이 추출하지 못한 경우 정규식으로 재시도
+    # 1. 소유자 이름 추출 (갑구에서 "소유자 [이름]" 패턴)
+    if not owner_name:
+        # 패턴: "소유자 [이름] [주민번호]" 또는 "권리자 [이름]"
+        owner_patterns = [
+            r"소유자\s*[:\s]*([가-힣]{2,4})\s+\d{6}",  # "소유자 홍길동 800101..."
+            r"권리자\s*[:\s]*([가-힣]{2,4})\s+\d{6}",  # "권리자 홍길동 800101..."
+            r"소유자\s+([가-힣]{2,4})\s*\(",  # "소유자 홍길동 ("
+        ]
+        for pattern in owner_patterns:
+            match = re.search(pattern, registry_text)
+            if match:
+                owner_name = match.group(1).strip()
+                print(f"[DEBUG] 정규식으로 소유자 이름 추출: {owner_name}")
+                break
+
+    # 2. 주민번호 앞자리 추출
+    if not owner_rrn_prefix:
+        # 패턴: 6자리 숫자 (생년월일)
+        rrn_patterns = [
+            r"소유자\s*[가-힣]{2,4}\s+(\d{6})",  # "소유자 홍길동 800101"
+            r"권리자\s*[가-힣]{2,4}\s+(\d{6})",  # "권리자 홍길동 800101"
+            r"([0-9]{6})[-\s]*[1-4]",  # "800101-1" 또는 "800101 1"
+        ]
+        for pattern in rrn_patterns:
+            match = re.search(pattern, registry_text)
+            if match:
+                owner_rrn_prefix = match.group(1).strip()
+                print(f"[DEBUG] 정규식으로 주민번호 앞자리 추출: {owner_rrn_prefix}")
+                break
+
+    # 3. 주소 추출 (표제부에서)
+    if not registry_address:
+        # 패턴: "서울특별시/경기도... [구/군] [동/읍/면]..."
+        address_patterns = [
+            r"((?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)\s+[^\n]{10,80})",
+            r"소재지[:\s]*((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^\n]{10,80})",
+        ]
+        for pattern in address_patterns:
+            match = re.search(pattern, registry_text)
+            if match:
+                registry_address = match.group(1).strip()
+                # 너무 길면 100자로 제한
+                if len(registry_address) > 100:
+                    registry_address = registry_address[:100]
+                print(f"[DEBUG] 정규식으로 주소 추출: {registry_address}")
+                break
 
     summaries = {
         "title_summary": parsed.get("title_summary", "정보 없음"),
         "gap_summary": parsed.get("gap_summary", "정보 없음"),
-        "eul_summary": parsed.get("eul_summary", "정보 없음")
+        "eul_summary": parsed.get("eul_summary", "정보 없음"),
+        "owner_name": owner_name,
+        "owner_rrn_prefix": owner_rrn_prefix,
+        "registry_address": registry_address
     }
+
+    # 디버깅 로그
+    print(f"\n[등기부등본 교차검증 정보 추출]")
+    print(f"  - 소유자 이름: {owner_name or '추출 실패'}")
+    print(f"  - 주민번호 앞자리: {owner_rrn_prefix or '추출 실패'}")
+    print(f"  - 등기부 주소: {registry_address or '추출 실패'}\n")
 
     # 요약 결과에서 용어사전 용어 찾기
     combined_text = f"{summaries['title_summary']} {summaries['gap_summary']} {summaries['eul_summary']}"
@@ -455,14 +535,29 @@ def summarize_contract(state: ContractState) -> ContractState:
         print(f"[DEBUG] 정규식 추출 - 계약기간: {extracted_period}")
 
     # 3. 잔금 지급일 추출: "금 OOO원은 YYYY년 MM월 DD일에 지불한다"
-    balance_date_pattern = r"금\s*[0-9,]+\s*원.*?(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일.*?지불"
-    balance_match = re.search(balance_date_pattern, raw_text)
+    # 다양한 형태 지원:
+    # - "금 이억칠백만원정 (\207,000,000)은 2026년 9월 15일에 지불한다"
+    # - "금 207,000,000원은 2026년 9월 15일에 지불한다"
+    # - "잔금 2억원을 2026년 9월 15일에 지급한다"
+    balance_date_patterns = [
+        # 패턴 1: "금 [한글금액] (숫자)은/를 날짜에 지불/지급"
+        r"금\s*[가-힣]+?\s*\([₩\s]*[0-9,]+\)[은를]?\s*(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일",
+        # 패턴 2: "금 숫자원은/를 날짜에 지불/지급"
+        r"금\s*[₩\s]*[0-9,]+\s*원[은를]?\s*(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일",
+        # 패턴 3: "잔금 [금액] 날짜에"
+        r"잔금\s*[₩\s]*[0-9,]+\s*원?[을를]?\s*(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일",
+        # 패턴 4: 넓은 범위 - 금액 표현 후 날짜 (가장 관대한 패턴)
+        r"(?:금|잔금)\s+[^0-9]*?(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일.*?(?:지불|지급)"
+    ]
 
     extracted_balance_date = ""
-    if balance_match:
-        b_year, b_month, b_day = balance_match.group(1), balance_match.group(2).zfill(2), balance_match.group(3).zfill(2)
-        extracted_balance_date = f"{b_year}.{b_month}.{b_day}"
-        print(f"[DEBUG] 정규식 추출 - 잔금 지급일: {extracted_balance_date}")
+    for i, pattern in enumerate(balance_date_patterns, 1):
+        balance_match = re.search(pattern, raw_text, re.DOTALL)
+        if balance_match:
+            b_year, b_month, b_day = balance_match.group(1), balance_match.group(2).zfill(2), balance_match.group(3).zfill(2)
+            extracted_balance_date = f"{b_year}.{b_month}.{b_day}"
+            print(f"[DEBUG] 정규식 추출 - 잔금 지급일 (패턴 {i}): {extracted_balance_date}")
+            break
 
     # 4. 중개보수 추출: "중개보수는 ... 금 920,000원"
     brokerage_patterns = [
@@ -496,7 +591,7 @@ def summarize_contract(state: ContractState) -> ContractState:
 {regex_hints}
 반드시 아래 정보를 추출하세요.
 - 계약 유형 (전세/월세)
-- 보증금
+- 보증금: 반드시 숫자를 포함할 것 (예: "금 이억칠백만원정 (\207,000,000)" → "207000000" 또는 "2억7천만원 (207000000)")
 - 월세
 - 임대인: 계약서 상단 "임대인( XXX )" 부분에서 추출 (위 자동 추출 정보 활용)
 - 임차인: 계약서 상단 "임차인( XXX )" 부분에서 추출 (위 자동 추출 정보 활용)
@@ -533,7 +628,7 @@ def summarize_contract(state: ContractState) -> ContractState:
 반환 형식 (JSON만):
 {{
   "contract_type": "전세" 또는 "월세" 또는 "확인 어려움",
-  "deposit": "보증금 (예: 2억 3천만원)" 또는 "확인 어려움",
+  "deposit": "보증금 - 반드시 숫자를 포함할 것 (예: 230000000 또는 2억 3천만원 (230000000))" 또는 "확인 어려움",
   "monthly_rent": "월세 (예: 50만원)" 또는 "해당없음" 또는 "확인 어려움",
   "landlord": "임대인 이름 (예: 이서준)" 또는 "확인 어려움",
   "tenant": "임차인 이름 (예: 박서연)" 또는 "확인 어려움",
@@ -579,11 +674,105 @@ def summarize_contract(state: ContractState) -> ContractState:
             parsed["brokerage_fee"] = extracted_brokerage_fee
             print(f"[DEBUG] LLM 실패 → 정규식 결과 사용: brokerage_fee = {extracted_brokerage_fee}")
 
-    # ========== State에 임대인/임차인/중개보수 저장 ==========
+    # ========== 교차검증용 정보 추가 추출 (주민번호, 주소) ==========
+
+    # 1. 임대인 주민번호 앞 6자리 추출
+    # 계약서 끝 부분 "임대인" 섹션에서 주민등록번호 찾기
+    # 패턴: "임대인" 이후 텍스트에서 "주민등록번호 NNNNNN-N" 형식
+    landlord_rrn_prefix = ""
+    landlord_rrn_patterns = [
+        r"임대인.*?주민(?:등록)?(?:번호)?[:\s]*([0-9]{6})[-\s]*[1-4]",  # "주민등록번호: 800101-1"
+        r"임대인.*?([0-9]{6})[-\s]*[1-4]",  # 임대인 섹션에서 "800101-1" 패턴
+    ]
+    for pattern in landlord_rrn_patterns:
+        match = re.search(pattern, raw_text, re.DOTALL)
+        if match:
+            landlord_rrn_prefix = match.group(1).strip()
+            print(f"[DEBUG] 정규식 추출 - 임대인 주민번호 앞자리: {landlord_rrn_prefix}")
+            break
+
+    # 2. 계약 대상 주소 추출
+    # 패턴: "부동산의 표시" 또는 "대상 부동산" 조항에서 주소 찾기
+    contract_address = ""
+    address_patterns = [
+        # 패턴 1: "부동산의 표시" 조항 내 주소
+        r"부동산의?\s*표시.*?((?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)[^\n]{10,100})",
+        # 패턴 2: 제1조 조항 내 주소
+        r"제1조.*?((?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)[^\n]{10,100})",
+        # 패턴 3: 일반적인 주소 패턴
+        r"((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^\n]{10,100}(?:동|로|가)\s*[0-9-]+[^\n]{0,50})",
+    ]
+    for pattern in address_patterns:
+        match = re.search(pattern, raw_text, re.DOTALL | re.IGNORECASE)
+        if match:
+            contract_address = match.group(1).strip()
+            # 너무 길면 100자로 제한
+            if len(contract_address) > 100:
+                contract_address = contract_address[:100]
+            print(f"[DEBUG] 정규식 추출 - 계약서 주소: {contract_address}")
+            break
+
+    # ========== State에 임대인/임차인/중개보수/보증금 저장 ==========
     state["landlord_name"] = parsed.get("landlord", "")
+    state["landlord_rrn_prefix"] = landlord_rrn_prefix
+    state["contract_address"] = contract_address
     # tenant_name은 교차검증 대상이 아니지만 참고용으로 저장
     state["tenant_name"] = parsed.get("tenant", "")
     state["brokerage_fee"] = parsed.get("brokerage_fee", "")
+
+    # 디버깅 로그
+    print(f"\n[계약서 교차검증 정보 추출]")
+    print(f"  - 임대인 이름: {state.get('landlord_name') or '추출 실패'}")
+    print(f"  - 임대인 주민번호 앞자리: {landlord_rrn_prefix or '추출 실패'}")
+    print(f"  - 계약서 주소: {contract_address or '추출 실패'}\n")
+
+    # 보증금 저장 (전세가율 계산용)
+    # LLM이 파싱한 보증금에서 숫자만 추출하여 저장
+    deposit_text = parsed.get("deposit", "")
+    if deposit_text and deposit_text != "확인 어려움":
+        # "2억 3천만원" 같은 텍스트에서 숫자만 추출
+        # 패턴: 숫자+콤마 조합 (예: "230,000,000")
+        deposit_match = re.search(r'([0-9,]+)', deposit_text)
+        if deposit_match:
+            deposit_raw = deposit_match.group(1).replace(",", "")
+            if deposit_raw.isdigit():
+                # 만원 단위로 변환하여 저장 (전세가율 계산 시 market_price와 단위 통일)
+                state["deposit_amount"] = float(deposit_raw) / 10000
+                print(f"[DEBUG] State 저장 - deposit_amount: {state['deposit_amount']}만원 (원본: {deposit_text})")
+
+    # ========== State에 날짜 정보 저장 (D-Day 계산용) ==========
+    # 잔금 지급일
+    if extracted_balance_date:
+        # "YYYY.MM.DD" -> "YYYY-MM-DD" 형식으로 변환
+        state["balance_date"] = extracted_balance_date.replace(".", "-")
+        print(f"[DEBUG] State 저장 - balance_date: {state['balance_date']}")
+
+    # 계약기간 시작일 (입주일)과 종료일 - 이미 위에서 추출한 period_match 재사용
+    if period_match:
+        # period_match에서 이미 추출한 변수들을 State에 저장
+        # 주의: start_year 등은 이미 446-447번 줄에서 정의됨
+        match_start_year = period_match.group(1)
+        match_start_month = period_match.group(2).zfill(2)
+        match_start_day = period_match.group(3).zfill(2)
+        match_end_year = period_match.group(4)
+        match_end_month = period_match.group(5).zfill(2)
+        match_end_day = period_match.group(6).zfill(2)
+
+        # 입주일 = 계약기간 시작일
+        state["move_in_date"] = f"{match_start_year}-{match_start_month}-{match_start_day}"
+        # 계약 종료일
+        state["contract_end_date"] = f"{match_end_year}-{match_end_month}-{match_end_day}"
+        print(f"[DEBUG] State 저장 - move_in_date: {state['move_in_date']}")
+        print(f"[DEBUG] State 저장 - contract_end_date: {state['contract_end_date']}")
+
+    # 계약일 추출 시도 (계약서 하단의 작성일)
+    # 패턴: "YYYY년 MM월 DD일" 형식의 작성일
+    contract_date_pattern = r"(?:작성일|계약일|작성연월일).*?(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일"
+    contract_date_match = re.search(contract_date_pattern, raw_text)
+    if contract_date_match:
+        c_year, c_month, c_day = contract_date_match.group(1), contract_date_match.group(2).zfill(2), contract_date_match.group(3).zfill(2)
+        state["contract_date"] = f"{c_year}-{c_month}-{c_day}"
+        print(f"[DEBUG] State 저장 - contract_date: {state['contract_date']}")
 
     # 요약문 생성 (새 형식 우선, 없으면 기존 방식으로 폴백)
     if "summary" in parsed and parsed["summary"]:
@@ -772,14 +961,50 @@ def cross_check(state: ContractState) -> ContractState:
     아직 OCR로 추출되지 않은 필드는 빈 문자열이며, 이 경우 해당 항목만 "비교불가"로 처리하고
     나머지 항목은 정상적으로 비교한다.
     """
-    owner_result = _compare_field(state.get("owner_name", ""), state.get("landlord_name", ""))
-    rrn_result = _compare_field(state.get("owner_rrn_prefix", ""), state.get("landlord_rrn_prefix", ""))
-    address_result = _compare_field(state.get("registry_address", ""), state.get("contract_address", ""))
+    # 각 필드의 값 가져오기
+    owner_registry = state.get("owner_name", "")
+    owner_contract = state.get("landlord_name", "")
+    rrn_registry = state.get("owner_rrn_prefix", "")
+    rrn_contract = state.get("landlord_rrn_prefix", "")
+    address_registry = state.get("registry_address", "")
+    address_contract = state.get("contract_address", "")
 
+    # 교차검증 직전 로그
+    print("\n" + "=" * 80)
+    print("[교차검증 시작 - 항목 확인]")
+    print("=" * 80)
+    print(f"📋 등기부등본 정보:")
+    print(f"   - 소유자 이름: '{owner_registry}' {'' if owner_registry else '⚠️ 누락'}")
+    print(f"   - 주민번호 앞자리: '{rrn_registry}' {'' if rrn_registry else '⚠️ 누락'}")
+    print(f"   - 주소: '{address_registry[:50]}...' {'' if address_registry else '⚠️ 누락'}")
+    print(f"\n📄 계약서 정보:")
+    print(f"   - 임대인 이름: '{owner_contract}' {'' if owner_contract else '⚠️ 누락'}")
+    print(f"   - 임대인 주민번호 앞자리: '{rrn_contract}' {'' if rrn_contract else '⚠️ 누락'}")
+    print(f"   - 주소: '{address_contract[:50]}...' {'' if address_contract else '⚠️ 누락'}")
+    print("=" * 80 + "\n")
+
+    # 비교 결과
+    owner_result = _compare_field(owner_registry, owner_contract)
+    rrn_result = _compare_field(rrn_registry, rrn_contract)
+    address_result = _compare_field(address_registry, address_contract)
+
+    # 항목별 상세 결과 (UI에서 테이블로 표시용)
     state["cross_check_items"] = {
-        "owner": owner_result,
-        "rrn": rrn_result,
-        "address": address_result,
+        "owner": {
+            "status": owner_result,
+            "registry_value": owner_registry or "-",
+            "contract_value": owner_contract or "-"
+        },
+        "rrn": {
+            "status": rrn_result,
+            "registry_value": rrn_registry or "-",
+            "contract_value": rrn_contract or "-"
+        },
+        "address": {
+            "status": address_result,
+            "registry_value": address_registry or "-",
+            "contract_value": address_contract or "-"
+        }
     }
 
     if owner_result == "비교불가" and rrn_result == "비교불가" and address_result == "비교불가":

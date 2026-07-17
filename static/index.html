@@ -36,6 +36,17 @@
         <span>Q&amp;A</span>
       </button>
 
+      <!-- D-Day 카운터 (Step 6 진입 시 표시) -->
+      <div id="dday-counter-panel" class="hidden" style="margin: 20px -4px 16px -4px; padding: 20px 16px; background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%); border-radius: 12px; border: 2px solid #60A5FA; box-shadow: 0 2px 8px rgba(59, 130, 246, 0.15);">
+        <h3 style="font-size: 16px; font-weight: 700; margin: 0 0 16px 0; color: #1E3A8A; display: flex; align-items: center; gap: 8px; padding-bottom: 12px; border-bottom: 2px solid #93C5FD;">
+          <span style="font-size: 24px;">📅</span>
+          <span>주요 일정 D-Day</span>
+        </h3>
+        <div id="dday-counter-list" style="display: flex; flex-direction: column; gap: 10px;">
+          <!-- renderDDayCounter()가 채움 -->
+        </div>
+      </div>
+
       <div class="sidebar-help-box">
         <p class="sidebar-help-title">계약을 그만두시겠어요?</p>
         <p class="sidebar-help-desc">계약취소 시 업로드한 문서와 진행 데이터가 모두 삭제돼요.</p>
@@ -107,14 +118,6 @@
                     <input type="file" id="file-input-deed" accept="application/pdf" />
                   </div>
 
-                  <div class="upload-field">
-                    <label for="input-prior-amount">선순위 금액 <span class="optional-mark">(선택)</span></label>
-                    <div class="input-with-unit">
-                      <input type="text" id="input-prior-amount" inputmode="numeric" placeholder="미입력 시 0으로 계산"
-                        onkeyup="this.value = formatNumber(this.value.replace(/,/g, ''))" />
-                      <span class="field-unit">원</span>
-                    </div>
-                  </div>
 
                   <button type="button" class="btn btn-primary" id="doc-upload-submit-btn">업로드 및 분석 시작</button>
                 </div>
@@ -245,7 +248,7 @@
                 </div>
               </section>
 
-              <!-- Step 4: 계약서 검토 -->
+              <!-- Step 4: 계약서 검토 (첫 번째 페이지: 요약+교차검증+특약) -->
               <section id="step-4-panel" class="wizard-step-container hidden" data-wizard-step="4">
 
                 <!-- 계약서 요약은 JS에서 렌더링 -->
@@ -260,40 +263,31 @@
                   </ul>
                 </div>
 
+                <div class="card" id="cross-check-panel">
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700; margin-bottom: 8px;">소유자·임대인 교차검증</h3>
+                  <p class="panel-description" style="margin-bottom: 16px; color: #6B7280; font-size: 14px;">등기부등본과 계약서의 정보를 직접 비교하여 일치 여부를 확인합니다.</p>
+                  <div id="cross-check-result-content"></div>
+                </div>
+
                 <div class="card" id="special-terms-panel">
                   <h3 class="card-title" style="font-size: 20px; font-weight: 700;">특약사항 검토</h3>
                   <div id="special-terms-accordion" class="accordion-container"></div>
                 </div>
 
-                <div class="card" id="cross-check-panel">
-                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">소유자·임대인 교차검증</h3>
-                  <div id="cross-check-result-content"></div>
+                <div class="wizard-actions">
+                  <button type="button" class="btn btn-secondary" id="step-4-prev-btn">← 이전</button>
+                  <button type="button" class="btn btn-primary" id="step-4-next-btn" style="background: linear-gradient(135deg, #1D5FD1 0%, #4F7CDE 100%); font-size: 16px; padding: 12px 24px;">
+                    최종 분석 시작 →
+                  </button>
                 </div>
+              </section>
 
-                <!-- 최종 분석 3종 (신규): 교차검증 결과 화면 아래에 스크롤로 이어지는 형태.
-                     POST /final-analysis 응답으로 채워지며, 별도 페이지 이동 없이 이 자리에 표시된다. -->
+              <!-- Step 5: 최종 분석 결과 (두 번째 페이지: 위험도+보증보험+AI의견) -->
+              <section id="step-5-panel" class="wizard-step-container hidden" data-wizard-step="5">
 
-                <!-- 1. 위험도 분석: 전세가율·위험비율 게이지 (기존 risk-percentage-large/risk-badge/risk-bar 컴포넌트 재사용) -->
+                <!-- 1. 위험도 분석 -->
                 <div class="card" id="final-risk-panel">
-                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">위험도 분석</h3>
-
-                  <div class="risk-ratio-result" data-mode="calculated">
-                    <p class="field-group-hint">전세가율 (전세보증금 ÷ 실거래가)</p>
-                    <div class="risk-summary">
-                      <div class="risk-percentage-large" id="jeonse-ratio-percentage">계산 대기</div>
-                      <div class="risk-badge" id="jeonse-ratio-badge">계산 대기</div>
-                    </div>
-                    <div class="risk-bar-container">
-                      <div class="risk-bar-track">
-                        <div class="risk-bar-segment risk-bar-safe"><span class="risk-bar-label">안전</span></div>
-                        <div class="risk-bar-segment risk-bar-caution"><span class="risk-bar-label">주의</span></div>
-                        <div class="risk-bar-segment risk-bar-danger"><span class="risk-bar-label">위험</span></div>
-                        <div class="risk-bar-indicator" id="jeonse-ratio-bar-indicator" style="left: 0%;"></div>
-                      </div>
-                      <div class="risk-bar-scale"><span>0%</span><span>30%</span><span>70%</span><span>100%</span></div>
-                    </div>
-                    <p class="risk-ratio-formula">전세보증금 ÷ 실거래가 × 100</p>
-                  </div>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">전세가율 및 위험도 분석</h3>
 
                   <div class="risk-ratio-result" data-mode="calculated" style="margin-top: 20px;">
                     <p class="field-group-hint">위험비율 (전세보증금 + 채권최고액 ÷ 실거래가)</p>
@@ -318,7 +312,7 @@
 
                 <!-- 2. 보증보험 가입예상 -->
                 <div class="card" id="insurance-estimate-panel">
-                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">보증보험 가입예상</h3>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">보증보험 가입예상 가능성</h3>
 
                   <div class="risk-summary" style="justify-content: flex-start; gap: 10px; margin-bottom: 20px;">
                     <span class="field-group-hint" style="margin: 0;">가입 가능성</span>
@@ -345,35 +339,36 @@
                 </div>
 
                 <div class="wizard-actions">
-                  <button type="button" class="btn btn-secondary" id="step-4-prev-btn">이전</button>
-                  <button type="button" class="btn btn-primary" id="step-4-next-btn">다음 단계: 교차검증</button>
+                  <button type="button" class="btn btn-secondary" id="step-5-prev-btn">← 이전</button>
+                  <button type="button" class="btn btn-primary" id="step-5-next-btn" style="background: linear-gradient(135deg, #1D5FD1 0%, #4F7CDE 100%); font-size: 16px; padding: 12px 24px;">
+                    체크리스트 확인 →
+                  </button>
                 </div>
               </section>
 
-              <!-- Step 5: 교차검증 -->
-              <section id="step-5-panel" class="wizard-step-container hidden" data-wizard-step="5">
+              <!-- Step 6: 계약 진행 체크리스트 (Phase 3) -->
+              <section id="step-6-panel" class="wizard-step-container hidden" data-wizard-step="6">
                 <div class="card">
-                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">소유자·임대인 교차검증</h3>
-                  <p class="field-group-hint">등기부등본과 계약서에서 인식된 값을 비교합니다. 다르면 직접 선택하거나 새로 입력해주세요.</p>
-                  <div id="cross-check-field-group" class="ocr-field-group"></div>
-                  <button type="button" class="btn btn-secondary" id="cross-check-btn">다시 확인</button>
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">계약 진행 체크리스트</h3>
+                  <p class="panel-description">전입신고·확정일자 등 계약 후 챙겨야 할 절차와 기한을 안내해드려요.</p>
+                </div>
+
+                <!-- F-10: 기한 D-day 카드 (renderDeadlineCards가 채워 넣는 자리) -->
+                <div class="card" id="deadline-panel">
+                  <h3 class="card-title">기한 안내</h3>
+                  <p class="panel-description">주요 계약 관련 기한을 확인하세요.</p>
                 </div>
 
                 <div class="wizard-actions">
-                  <button type="button" class="btn btn-secondary" id="step-5-prev-btn">이전</button>
-                  <button type="button" class="btn btn-primary" id="step-5-next-btn">검토 완료</button>
+                  <button type="button" class="btn btn-secondary" id="step-6-prev-btn">← 이전</button>
+                  <button type="button" class="btn btn-primary" id="step-6-next-btn">리포트 생성 →</button>
                 </div>
               </section>
 
-              <!-- Step 6: 완료 -->
-              <section id="step-6-panel" class="wizard-step-container hidden" data-wizard-step="6">
-                <div class="card completion-card">
-                  <div class="completion-icon">✓</div>
-                  <h3 class="card-title">등기부등본·계약서 검토 완료!</h3>
-                  <p class="panel-description">
-                    분석이 모두 완료되었습니다. 다음 Phase(계약 진행 체크리스트)에서 계약 진행 상황을 관리할 수 있습니다.<br/>
-                    궁금한 사항은 아래 채팅창에서 질문해주세요.
-                  </p>
+              <!-- Step 7: 계약 리포트 추출 (Phase 4) -->
+              <section id="step-7-panel" class="wizard-step-container hidden" data-wizard-step="7">
+                <div id="step-7-content">
+                  <!-- renderPhase4Report()가 여기에 내용을 채움 -->
                 </div>
               </section>
 

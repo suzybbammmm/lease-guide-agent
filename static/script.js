@@ -252,7 +252,6 @@
 
   async function analyze() {
     const fileInput = $("#file-input-deed");
-    const priorAmountInput = $("#input-prior-amount");
 
     const file = fileInput && fileInput.files[0];
 
@@ -264,9 +263,6 @@
 
     const formData = new FormData();
     formData.append("registry_file", file);
-    // 선순위 금액은 선택 입력 (미입력 시 0으로 계산 - main.py 기본값과 동일)
-    const priorAmount = priorAmountInput && priorAmountInput.value ? priorAmountInput.value.replace(/,/g, '') : "0";
-    formData.append("senior_claim_amount", priorAmount);
 
     setLoading(true, "문서 분석 중입니다.");
 
@@ -948,12 +944,13 @@
   }
 
   // ============================================
-  // 교차검증 결과 렌더링
+  // 교차검증 결과 렌더링 (개선됨 - 항목별 직접 비교 표시)
   // ============================================
 
-  function renderCrossCheckResult(result) {
+  function renderCrossCheckResult(result, items) {
     console.log("=== renderCrossCheckResult 호출됨 ===");
     console.log("cross_check_result:", result);
+    console.log("cross_check_items:", items);
 
     const contentEl = document.getElementById('cross-check-result-content');
     if (!contentEl) {
@@ -965,18 +962,167 @@
     if (!result || result.trim() === "") {
       contentEl.innerHTML = `
         <div style="padding: 20px; text-align: center; color: #6B7280;">
-          <p>교차검증 결과가 없습니다.</p>
+          <p>등기부등본과 계약서를 모두 업로드하면 교차검증이 진행됩니다.</p>
         </div>
       `;
       return;
     }
 
-    // 결과를 줄바꿈 처리하여 표시
-    const formattedResult = escapeHtml(result).replace(/\n/g, '<br>');
+    // 항목별 라벨 정의
+    const itemLabels = {
+      owner: '소유자·임대인 이름',
+      rrn: '주민등록번호 앞자리',
+      address: '부동산 주소'
+    };
+
+    // items가 없으면 기본 구조 생성
+    if (!items || typeof items !== 'object' || Object.keys(items).length === 0) {
+      items = {
+        owner: { status: '비교불가', registry_value: '-', contract_value: '-' },
+        rrn: { status: '비교불가', registry_value: '-', contract_value: '-' },
+        address: { status: '비교불가', registry_value: '-', contract_value: '-' }
+      };
+    }
+
+    // 전체 일치 여부 확인 (모든 항목이 일치해야 함)
+    const allMatch = Object.values(items).every(item => item.status === '일치');
+    const anyMismatch = Object.values(items).some(item => item.status === '불일치');
+    const allUnavailable = Object.values(items).every(item => item.status === '비교불가');
+
+    // 상세 비교 테이블 생성
+    let tableRows = '';
+    for (const [key, item] of Object.entries(items)) {
+      const label = itemLabels[key] || key;
+      const status = item.status || '비교불가';
+      const registryValue = escapeHtml(item.registry_value || '-');
+      const contractValue = escapeHtml(item.contract_value || '-');
+
+      let statusIcon = '';
+      let statusColor = '';
+      let statusText = '';
+      let rowBg = '#FFFFFF';
+
+      if (status === '일치') {
+        statusIcon = '✓';
+        statusColor = 'var(--risk-safe, #10B981)';
+        statusText = '일치';
+        rowBg = 'var(--risk-safe-bg, #F0FDF4)';
+      } else if (status === '불일치') {
+        statusIcon = '⚠';
+        statusColor = 'var(--risk-danger, #EF4444)';
+        statusText = '불일치';
+        rowBg = 'var(--risk-danger-bg, #FEF2F2)';
+      } else {
+        statusIcon = '-';
+        statusColor = '#9CA3AF';
+        statusText = '비교불가';
+        rowBg = '#F9FAFB';
+      }
+
+      tableRows += `
+        <tr style="background: ${rowBg}; border-bottom: 1px solid var(--border, #E5E7EB); transition: all 0.2s ease;">
+          <td style="padding: 14px 16px; font-size: 14px; font-weight: 600; color: var(--text-primary, #374151);">${label}</td>
+          <td style="padding: 14px 16px; font-size: 13px; color: var(--text-secondary, #4B5563); font-family: 'Courier New', monospace;">${registryValue}</td>
+          <td style="padding: 14px 16px; font-size: 13px; color: var(--text-secondary, #4B5563); font-family: 'Courier New', monospace;">${contractValue}</td>
+          <td style="padding: 14px 16px; text-align: center;">
+            <span style="display: inline-flex; align-items: center; gap: 4px; padding: 6px 14px; border-radius: 16px; font-size: 13px; font-weight: 700; color: ${statusColor}; background: ${statusColor}20; border: 2px solid ${statusColor}40;">
+              <span style="font-size: 16px;">${statusIcon}</span> ${statusText}
+            </span>
+          </td>
+        </tr>
+      `;
+    }
+
+    // 전체 메시지 스타일
+    let messageStyle = '';
+    let iconHtml = '';
+    let safetyMessage = '';
+
+    if (allMatch) {
+      messageStyle = 'background: linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%); border: 3px solid var(--risk-safe, #10B981); color: var(--risk-safe-text, #065F46);';
+      iconHtml = '<span style="font-size: 36px; margin-right: 12px;">✅</span>';
+      safetyMessage = `
+        <div style="margin-top: 16px; padding: 16px; background: rgba(16, 185, 129, 0.1); border-radius: 8px; border-left: 4px solid var(--risk-safe, #10B981);">
+          <p style="margin: 0; font-size: 15px; font-weight: 600; color: var(--risk-safe-text, #065F46);">
+            ✓ 교차검증 결과 안전합니다
+          </p>
+          <p style="margin: 8px 0 0 0; font-size: 13px; color: var(--risk-safe-text, #065F46); line-height: 1.6;">
+            등기부등본의 소유자와 계약서의 임대인 정보가 모두 일치하여 안전한 거래로 판단됩니다.
+          </p>
+        </div>
+      `;
+    } else if (anyMismatch) {
+      messageStyle = 'background: linear-gradient(135deg, #FEF2F2 0%, #FEE2E2 100%); border: 3px solid var(--risk-danger, #EF4444); color: var(--risk-danger-text, #991B1B);';
+      iconHtml = '<span style="font-size: 36px; margin-right: 12px;">⚠️</span>';
+      safetyMessage = `
+        <div style="margin-top: 16px; padding: 16px; background: rgba(239, 68, 68, 0.1); border-radius: 8px; border-left: 4px solid var(--risk-danger, #EF4444);">
+          <p style="margin: 0; font-size: 15px; font-weight: 600; color: var(--risk-danger-text, #991B1B);">
+            ⚠️ 주의가 필요합니다
+          </p>
+          <p style="margin: 8px 0 0 0; font-size: 13px; color: var(--risk-danger-text, #991B1B); line-height: 1.6;">
+            ${escapeHtml(result)}
+          </p>
+        </div>
+      `;
+    } else if (allUnavailable) {
+      messageStyle = 'background: linear-gradient(135deg, #F9FAFB 0%, #F3F4F6 100%); border: 3px solid #9CA3AF; color: #374151;';
+      iconHtml = '<span style="font-size: 36px; margin-right: 12px;">ℹ️</span>';
+      safetyMessage = `
+        <div style="margin-top: 16px; padding: 16px; background: rgba(156, 163, 175, 0.1); border-radius: 8px; border-left: 4px solid #9CA3AF;">
+          <p style="margin: 0; font-size: 15px; font-weight: 600; color: #374151;">
+            ℹ️ 비교 정보 부족
+          </p>
+          <p style="margin: 8px 0 0 0; font-size: 13px; color: #6B7280; line-height: 1.6;">
+            등기부등본과 계약서의 정보가 충분하지 않아 교차검증을 완료할 수 없습니다. 문서를 다시 확인해주세요.
+          </p>
+        </div>
+      `;
+    } else {
+      messageStyle = 'background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%); border: 3px solid var(--risk-caution, #F59E0B); color: var(--risk-caution-text, #92400E);';
+      iconHtml = '<span style="font-size: 36px; margin-right: 12px;">⚠️</span>';
+      safetyMessage = `
+        <div style="margin-top: 16px; padding: 16px; background: rgba(245, 158, 11, 0.1); border-radius: 8px; border-left: 4px solid var(--risk-caution, #F59E0B);">
+          <p style="margin: 0; font-size: 15px; font-weight: 600; color: var(--risk-caution-text, #92400E);">
+            ⚠️ 일부 항목 확인 필요
+          </p>
+          <p style="margin: 8px 0 0 0; font-size: 13px; color: var(--risk-caution-text, #92400E); line-height: 1.6;">
+            일부 정보를 비교할 수 없습니다. 누락된 항목을 직접 확인해주세요.
+          </p>
+        </div>
+      `;
+    }
+
     contentEl.innerHTML = `
-      <div style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
-        ${formattedResult}
+      <div style="${messageStyle} padding: 24px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);">
+        <div style="display: flex; align-items: center; margin-bottom: 8px;">
+          ${iconHtml}
+          <div>
+            <h4 style="margin: 0; font-size: 18px; font-weight: 700;">교차검증 종합 결과</h4>
+            <p style="margin: 4px 0 0 0; font-size: 14px; font-weight: 600; opacity: 0.9;">${escapeHtml(result)}</p>
+          </div>
+        </div>
       </div>
+
+      <div style="margin-bottom: 20px; border: 2px solid var(--border, #E5E7EB); border-radius: 12px; overflow: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);">
+        <div style="background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%); padding: 14px 16px; border-bottom: 2px solid #93C5FD;">
+          <h4 style="margin: 0; font-size: 15px; font-weight: 700; color: #1E3A8A;">📋 항목별 상세 비교</h4>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; background: #FFFFFF;">
+          <thead>
+            <tr style="background: #F9FAFB; border-bottom: 2px solid var(--border, #E5E7EB);">
+              <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6B7280; width: 25%;">비교 항목</th>
+              <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6B7280; width: 32%;">등기부등본</th>
+              <th style="padding: 12px 16px; text-align: left; font-size: 13px; font-weight: 600; color: #6B7280; width: 32%;">계약서</th>
+              <th style="padding: 12px 16px; text-align: center; font-size: 13px; font-weight: 600; color: #6B7280; width: 11%;">결과</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tableRows}
+          </tbody>
+        </table>
+      </div>
+
+      ${safetyMessage}
     `;
 
     console.log("=== renderCrossCheckResult 완료 ===\n");
@@ -1140,65 +1286,13 @@
   }
 
   // ============================================
-  // [교차검증] F-6 신규
+  // [교차검증] F-6 - 자동 실행 (버튼 제거)
   // ============================================
 
-  // index.html의 #cross-check-panel에는 트리거 버튼이 없어서
-  // "다시 확인" 버튼을 패널 안에 동적으로 하나 추가합니다.
-  function ensureCrossCheckButton() {
-    const panel = $("#cross-check-panel");
-    if (!panel || $("#cross-check-btn")) return;
+  // 교차검증은 계약서 분석 시 자동으로 실행되므로 별도 버튼 불필요
+  // renderCrossCheckResult 함수만 사용
 
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.id = "cross-check-btn";
-    btn.className = "secondary-btn";
-    btn.textContent = "소유자·임대인 다시 확인";
-    btn.addEventListener("click", runCrossCheck);
-    panel.appendChild(btn);
-  }
-
-  async function runCrossCheck() {
-    const panel = $("#cross-check-panel");
-    if (!panel) return;
-
-    try {
-      const res = await fetch("/cross-check", { method: "POST" });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || "교차검증 요청이 실패했습니다.");
-      }
-      const data = await res.json();
-      renderCrossCheckResult(data);
-    } catch (e) {
-      renderCrossCheckResult({ status: "error", result: e.message });
-    }
-  }
-
-  function renderCrossCheckResult(data) {
-    const panel = $("#cross-check-panel");
-    if (!panel) return;
-
-    let resultEl = panel.querySelector(".cross-check-result");
-    if (!resultEl) {
-      resultEl = document.createElement("div");
-      resultEl.className = "cross-check-result";
-      panel.appendChild(resultEl);
-    }
-    resultEl.id = "cross-check-result";
-
-    const isMismatch = data.status === "mismatch" || data.match === false;
-    resultEl.classList.toggle("mismatch", isMismatch);
-    resultEl.classList.toggle("match", !isMismatch);
-
-    resultEl.innerHTML =
-      '<p class="cross-check-label">소유자 확인</p><p class="' +
-      (isMismatch ? "check-warn" : "check-ok") +
-      '">' +
-      (isMismatch ? "⚠ " : "✔ ") +
-      escapeHtml(data.result || (isMismatch ? "소유자와 임대인이 일치하지 않습니다." : "동일")) +
-      "</p>";
-  }
+  // renderCrossCheckResult 함수는 위에 950번 줄에 정의되어 있음 (중복 제거)
 
   // ============================================
   // [계약취소] F-9 신규
@@ -1473,15 +1567,20 @@
   // Step Wizard 관리 함수
   // ============================================
 
-  // Step Wizard(1~6)는 4-Phase 구조 안에서 Phase 1/2에 나뉘어 들어있습니다.
-  // (Phase 3/4는 아직 준비 중 화면만 있어 Step에 대응되지 않습니다.)
-  const STEP_TO_PHASE = { 1: 1, 2: 1, 3: 2, 4: 2, 5: 2, 6: 2 };
+  // Step Wizard(1~7)는 4-Phase 구조에 대응합니다.
+  // Step 1-2: Phase 1 (등기부등본), Step 3-5: Phase 2 (계약서), Step 6: Phase 3 (체크리스트), Step 7: Phase 4 (리포트)
+  const STEP_TO_PHASE = { 1: 1, 2: 1, 3: 2, 4: 2, 5: 2, 6: 3, 7: 4 };
 
   function goToStep(stepNumber) {
     // 모든 Step 숨기기
     document.querySelectorAll('.wizard-step-container').forEach(el => {
       el.classList.add('hidden');
     });
+
+    // Step 7 (Phase 4 리포트)은 동적 렌더링
+    if (stepNumber === 7) {
+      renderPhase4Report();
+    }
 
     // 현재 Step만 표시
     const currentStepEl = document.querySelector(`[data-wizard-step="${stepNumber}"]`);
@@ -1587,21 +1686,407 @@
     const step3Prev = document.getElementById('step-3-prev-btn');
     if (step3Prev) step3Prev.addEventListener('click', () => goToStep(2));
 
-    // Step 4 버튼
+    // Step 4 버튼 (계약서 검토 완료 → 최종 분석 시작)
     const step4Next = document.getElementById('step-4-next-btn');
     const step4Prev = document.getElementById('step-4-prev-btn');
-    if (step4Next) step4Next.addEventListener('click', () => goToStep(5));
+    if (step4Next) step4Next.addEventListener('click', performFinalAnalysisAndGoToStep5);
     if (step4Prev) step4Prev.addEventListener('click', () => goToStep(3));
 
-    // Step 5 버튼
+    // Step 5 버튼 (최종 분석 결과 → 체크리스트)
     const step5Next = document.getElementById('step-5-next-btn');
     const step5Prev = document.getElementById('step-5-prev-btn');
-    if (step5Next) step5Next.addEventListener('click', () => goToStep(6));
+    if (step5Next) step5Next.addEventListener('click', loadChecklistAndGoToStep6);
     if (step5Prev) step5Prev.addEventListener('click', () => goToStep(4));
+
+    // Step 6 버튼 (체크리스트 → 리포트)
+    const step6Next = document.getElementById('step-6-next-btn');
+    const step6Prev = document.getElementById('step-6-prev-btn');
+    if (step6Next) step6Next.addEventListener('click', () => goToStep(7));
+    if (step6Prev) step6Prev.addEventListener('click', () => goToStep(5));
 
     // 계약서 업로드 버튼
     const contractUploadBtn = document.getElementById('contract-upload-submit-btn');
     if (contractUploadBtn) contractUploadBtn.addEventListener('click', uploadAndAnalyzeContract);
+  }
+
+  // ============================================
+  // Phase 2 최종 분석 수행 및 Step 5로 이동
+  // ============================================
+
+  async function performFinalAnalysisAndGoToStep5() {
+    try {
+      setLoading(true);
+
+      const res = await fetch('/final-analysis', { method: 'POST' });
+      if (!res.ok) throw new Error('최종 분석 실패');
+
+      const data = await res.json();
+      console.log('[Step 5] 최종 분석 결과:', data);
+
+      // Step 5 패널에 결과 렌더링
+      renderFinalAnalysis(data);
+
+      // Step 5로 이동
+      goToStep(5);
+    } catch (e) {
+      alert('최종 분석 중 오류가 발생했습니다: ' + e.message);
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function renderFinalAnalysis(data) {
+    const { risk_analysis, insurance_estimate, final_opinion } = data;
+
+    // 1. 전세가율 업데이트
+    const jeonseRatioPercentage = document.getElementById('jeonse-ratio-percentage');
+    const jeonseRatioBadge = document.getElementById('jeonse-ratio-badge');
+    const jeonseRatioIndicator = document.getElementById('jeonse-ratio-bar-indicator');
+
+    if (jeonseRatioPercentage && risk_analysis.jeonse_ratio !== null) {
+      jeonseRatioPercentage.textContent = risk_analysis.jeonse_ratio.toFixed(1) + '%';
+      jeonseRatioPercentage.style.color = getRiskColor(risk_analysis.jeonse_ratio);
+    }
+
+    if (jeonseRatioBadge && risk_analysis.jeonse_level) {
+      jeonseRatioBadge.textContent = risk_analysis.jeonse_level;
+      jeonseRatioBadge.className = 'risk-badge';
+      if (risk_analysis.jeonse_level === '위험') jeonseRatioBadge.classList.add('risk-danger');
+      else if (risk_analysis.jeonse_level === '주의') jeonseRatioBadge.classList.add('risk-caution');
+      else jeonseRatioBadge.classList.add('risk-safe');
+    }
+
+    if (jeonseRatioIndicator && risk_analysis.jeonse_ratio !== null) {
+      const position = Math.min(risk_analysis.jeonse_ratio, 100);
+      jeonseRatioIndicator.style.left = position + '%';
+    }
+
+    // 2. 위험비율 업데이트
+    const riskRatioPercentage = document.getElementById('risk-ratio-percentage');
+    const riskRatioBadge = document.getElementById('risk-ratio-badge');
+    const riskRatioIndicator = document.getElementById('risk-ratio-bar-indicator');
+    const finalRiskNote = document.getElementById('final-risk-note');
+
+    if (riskRatioPercentage && risk_analysis.risk_ratio !== null) {
+      riskRatioPercentage.textContent = risk_analysis.risk_ratio.toFixed(1) + '%';
+      riskRatioPercentage.style.color = getRiskColor(risk_analysis.risk_ratio);
+    }
+
+    if (riskRatioBadge && risk_analysis.risk_level) {
+      riskRatioBadge.textContent = risk_analysis.risk_level;
+      riskRatioBadge.className = 'risk-badge';
+      if (risk_analysis.risk_level === '위험') riskRatioBadge.classList.add('risk-danger');
+      else if (risk_analysis.risk_level === '주의') riskRatioBadge.classList.add('risk-caution');
+      else riskRatioBadge.classList.add('risk-safe');
+    }
+
+    if (riskRatioIndicator && risk_analysis.risk_ratio !== null) {
+      const position = Math.min(risk_analysis.risk_ratio, 100);
+      riskRatioIndicator.style.left = position + '%';
+    }
+
+    if (finalRiskNote) {
+      finalRiskNote.textContent = risk_analysis.detail || '실거래가 정보를 확인할 수 없습니다.';
+    }
+
+    // 2. 보증보험 가입예상 업데이트
+    const insuranceLevelBadge = document.getElementById('insurance-level-badge');
+    const insuranceConfirmedList = document.getElementById('insurance-confirmed-list');
+    const insuranceNeedsCheckList = document.getElementById('insurance-needs-check-list');
+    const insuranceDisclaimer = document.getElementById('insurance-disclaimer');
+
+    if (insuranceLevelBadge) {
+      insuranceLevelBadge.textContent = insurance_estimate.insurance_level;
+      insuranceLevelBadge.className = 'risk-badge';
+      if (insurance_estimate.insurance_level === '높음') insuranceLevelBadge.classList.add('risk-safe');
+      else if (insurance_estimate.insurance_level === '보통') insuranceLevelBadge.classList.add('risk-caution');
+      else insuranceLevelBadge.classList.add('risk-danger');
+    }
+
+    if (insuranceConfirmedList) {
+      insuranceConfirmedList.innerHTML = insurance_estimate.reasons
+        .map(r => `<li class="check-ok">✔ ${r}</li>`)
+        .join('');
+    }
+
+    if (insuranceNeedsCheckList) {
+      insuranceNeedsCheckList.innerHTML = '<li class="check-warn">⚠ 보험사에 직접 문의하여 최종 확인이 필요합니다</li>';
+    }
+
+    if (insuranceDisclaimer) {
+      insuranceDisclaimer.textContent = insurance_estimate.notice;
+    }
+
+    // 3. AI 종합의견 업데이트
+    const finalOpinionText = document.getElementById('final-opinion-text');
+    if (finalOpinionText) {
+      finalOpinionText.textContent = final_opinion;
+      finalOpinionText.style.whiteSpace = 'pre-line';
+      finalOpinionText.style.lineHeight = '1.8';
+    }
+  }
+
+  function getRiskColor(ratio) {
+    if (ratio === null) return '#6b7280';
+    if (ratio >= 80) return '#dc2626';
+    if (ratio >= 50) return '#f59e0b';
+    return '#16a34a';
+  }
+
+  function renderRiskGauge(ratio) {
+    if (ratio === null) return '<div style="text-align: center; color: #6b7280;">시세 정보 없음</div>';
+
+    const percentage = Math.min(ratio, 100);
+    const color = getRiskColor(ratio);
+
+    return `
+      <div style="width: 100%; background: #e5e7eb; border-radius: 8px; height: 24px; overflow: hidden;">
+        <div style="width: ${percentage}%; background: ${color}; height: 100%; transition: width 0.5s ease;"></div>
+      </div>
+    `;
+  }
+
+  function getInsuranceLevelStyle(level) {
+    const styles = {
+      '높음': 'background: #dcfce7; color: #166534;',
+      '보통': 'background: #fef3c7; color: #92400e;',
+      '낮음': 'background: #fee2e2; color: #991b1b;'
+    };
+    return styles[level] || 'background: #f3f4f6; color: #374151;';
+  }
+
+  // ============================================
+  // Step 6: 체크리스트 가이드 로드 및 렌더링
+  // ============================================
+
+  async function loadChecklistAndGoToStep6() {
+    try {
+      setLoading(true);
+
+      const res = await fetch('/checklist', { method: 'POST' });
+      if (!res.ok) throw new Error('체크리스트 로드 실패');
+
+      const data = await res.json();
+      console.log('[Step 6] 체크리스트 로드:', data);
+
+      // 1. 메인 화면에 가이드 렌더링
+      renderChecklistGuide(data.guide);
+
+      // 2. 사이드바에 D-Day 카운터 렌더링
+      renderDDayCounter(data.deadlines);
+
+      // 3. Step 6으로 이동
+      goToStep(6);
+    } catch (e) {
+      alert('체크리스트 로드 중 오류가 발생했습니다: ' + e.message);
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function renderChecklistGuide(guide) {
+    const deadlinePanel = document.getElementById('deadline-panel');
+    if (!deadlinePanel) return;
+
+    if (!guide || guide.length === 0) {
+      deadlinePanel.innerHTML = `
+        <h3 class="card-title">기한 안내</h3>
+        <p class="panel-description">일정 정보를 확인할 수 없습니다. 계약서에서 입주일과 잔금일을 확인해주세요.</p>
+      `;
+      return;
+    }
+
+    let html = '<h3 class="card-title" style="font-size: 20px; font-weight: 700; margin-bottom: 20px;">계약 진행 체크리스트</h3>';
+
+    guide.forEach((item, index) => {
+      const { procedure, schedule, required_documents, risk_if_missed } = item;
+
+      html += `
+        <div class="checklist-item-card" style="background: white; border: 1px solid #E5E7EB; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <h4 style="font-size: 17px; font-weight: 700; margin: 0; color: #1F2937; display: flex; align-items: center; gap: 8px;">
+              <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; background: #DBEAFE; color: #1E40AF; border-radius: 50%; font-size: 14px; font-weight: bold;">
+                ${index + 1}
+              </span>
+              ${procedure}
+            </h4>
+            <span style="font-size: 14px; font-weight: 600; color: #3B82F6; background: #EFF6FF; padding: 6px 12px; border-radius: 20px;">
+              ${schedule}
+            </span>
+          </div>
+
+          <div style="margin-bottom: 12px; padding-left: 36px;">
+            <p style="font-size: 14px; font-weight: 600; margin: 0 0 6px 0; color: #374151;">📋 필요 서류</p>
+            <p style="font-size: 14px; margin: 0; color: #6B7280; line-height: 1.6;">
+              ${required_documents || '확인 필요'}
+            </p>
+          </div>
+
+          <div style="padding-left: 36px; padding: 12px; background: #FEF3C7; border-left: 4px solid #F59E0B; border-radius: 4px;">
+            <p style="font-size: 13px; font-weight: 600; margin: 0 0 4px 0; color: #92400E;">⚠️ 놓치면 생기는 문제</p>
+            <p style="font-size: 13px; margin: 0; color: #92400E; line-height: 1.6;">
+              ${risk_if_missed || '확인 필요'}
+            </p>
+          </div>
+        </div>
+      `;
+    });
+
+    deadlinePanel.innerHTML = html;
+  }
+
+  function renderDDayCounter(deadlines) {
+    const counterPanel = document.getElementById('dday-counter-panel');
+    const counterList = document.getElementById('dday-counter-list');
+
+    if (!counterPanel || !counterList) return;
+
+    if (!deadlines || Object.keys(deadlines).length === 0) {
+      counterPanel.classList.add('hidden');
+      return;
+    }
+
+    // D-Day 카운터 표시
+    counterPanel.classList.remove('hidden');
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    let html = '';
+    for (const [procedure, dateStr] of Object.entries(deadlines)) {
+      // "notice" 키는 D-Day 카운터에 표시하지 않음
+      if (procedure === 'notice') continue;
+      if (!dateStr || dateStr === '확인 필요') continue;
+
+      // dateStr에서 날짜만 추출 (예: "2024-01-15 (D-7)" → "2024-01-15")
+      const datePart = dateStr.split(' ')[0];
+      const targetDate = new Date(datePart);
+      targetDate.setHours(0, 0, 0, 0);
+
+      const diffTime = targetDate - today;
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+      let ddayText = '';
+      let ddayColor = '';
+
+      if (diffDays < 0) {
+        ddayText = `D+${Math.abs(diffDays)}`;
+        ddayColor = '#DC2626'; // 빨강 (지남)
+      } else if (diffDays === 0) {
+        ddayText = 'D-Day';
+        ddayColor = '#DC2626'; // 빨강 (오늘)
+      } else if (diffDays <= 7) {
+        ddayText = `D-${diffDays}`;
+        ddayColor = '#F59E0B'; // 주황 (1주일 이내)
+      } else {
+        ddayText = `D-${diffDays}`;
+        ddayColor = '#3B82F6'; // 파랑 (여유)
+      }
+
+      html += `
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: white; border-radius: 8px; border: 1px solid #E5E7EB;">
+          <span style="font-size: 13px; font-weight: 600; color: #374151;">${procedure}</span>
+          <span style="font-size: 14px; font-weight: 700; color: ${ddayColor};">${ddayText}</span>
+        </div>
+      `;
+    }
+
+    counterList.innerHTML = html;
+  }
+
+  // ============================================
+  // Phase 4: 계약 리포트 생성
+  // ============================================
+
+  function renderPhase4Report() {
+    const step7Content = document.getElementById('step-7-content');
+    if (!step7Content) return;
+
+    step7Content.innerHTML = `
+      <div class="report-container" style="max-width: 900px; margin: 0 auto; padding: 20px;">
+        <h2 style="font-size: 28px; font-weight: bold; margin-bottom: 24px; color: #1a56db; text-align: center;">
+          📄 계약 리포트
+        </h2>
+
+        <div style="background: white; border-radius: 16px; padding: 32px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-bottom: 24px;">
+          <div style="text-align: center; margin-bottom: 32px;">
+            <div style="font-size: 64px; margin-bottom: 16px;">✅</div>
+            <h3 style="font-size: 24px; font-weight: bold; margin-bottom: 12px; color: #1e40af;">
+              계약 분석이 모두 완료되었습니다!
+            </h3>
+            <p style="font-size: 16px; color: #6b7280; line-height: 1.6;">
+              등기부등본부터 계약서 검토, 최종 위험도 분석까지<br>
+              모든 단계를 성공적으로 마쳤어요.
+            </p>
+          </div>
+
+          <div style="border-top: 2px solid #e5e7eb; padding-top: 24px; margin-top: 24px;">
+            <h4 style="font-size: 18px; font-weight: bold; margin-bottom: 16px; color: #374151;">
+              📋 리포트에 포함된 내용
+            </h4>
+            <ul style="list-style: none; padding: 0; margin: 0;">
+              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
+                <span style="font-size: 20px; margin-right: 12px;">🏠</span>
+                <span style="font-size: 15px; color: #4b5563;">등기부등본 분석 결과 (근저당, 압류, 소유자 정보)</span>
+              </li>
+              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
+                <span style="font-size: 20px; margin-right: 12px;">🏢</span>
+                <span style="font-size: 15px; color: #4b5563;">건물 리포트 (위반건축물 여부, 실거래가)</span>
+              </li>
+              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
+                <span style="font-size: 20px; margin-right: 12px;">📝</span>
+                <span style="font-size: 15px; color: #4b5563;">계약서 핵심 정보 및 특약 위험도 분석</span>
+              </li>
+              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
+                <span style="font-size: 20px; margin-right: 12px;">🔍</span>
+                <span style="font-size: 15px; color: #4b5563;">교차검증 결과 (소유자-임대인 일치 여부)</span>
+              </li>
+              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
+                <span style="font-size: 20px; margin-right: 12px;">📊</span>
+                <span style="font-size: 15px; color: #4b5563;">위험도 분석 (전세가율, 위험비율)</span>
+              </li>
+              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
+                <span style="font-size: 20px; margin-right: 12px;">🛡️</span>
+                <span style="font-size: 15px; color: #4b5563;">보증보험 가입예상 판정</span>
+              </li>
+              <li style="padding: 12px 0; display: flex; align-items: center;">
+                <span style="font-size: 20px; margin-right: 12px;">🤖</span>
+                <span style="font-size: 15px; color: #4b5563;">AI 최종 종합의견</span>
+              </li>
+            </ul>
+          </div>
+
+          <div style="margin-top: 32px; padding: 20px; background: #eff6ff; border-radius: 12px; border-left: 4px solid #3b82f6;">
+            <h4 style="font-size: 16px; font-weight: bold; margin-bottom: 8px; color: #1e40af;">
+              💡 다음 단계 안내
+            </h4>
+            <p style="font-size: 14px; color: #1e3a8a; line-height: 1.7; margin: 0;">
+              리포트 PDF 추출 기능은 현재 준비 중입니다.<br>
+              지금까지 확인하신 분석 결과를 참고하여 계약을 진행하시고,<br>
+              좌측 사이드바의 "D-Day 카운터"에서 전입신고, 확정일자 등 중요 일정을 확인하세요.
+            </p>
+          </div>
+
+          <!-- 네비게이션 버튼 -->
+          <div style="display: flex; justify-content: space-between; margin-top: 32px;">
+            <button id="step-7-prev-btn" class="btn btn-secondary" style="padding: 12px 24px; font-size: 16px;">
+              ← 이전 (체크리스트)
+            </button>
+            <button id="step-7-home-btn" class="btn btn-primary" style="padding: 12px 32px; font-size: 16px; background: linear-gradient(135deg, #1D5FD1 0%, #4F7CDE 100%);">
+              🏠 홈으로
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // 버튼 이벤트 재등록
+    const step7Prev = step7Content.querySelector('#step-7-prev-btn');
+    const step7Home = step7Content.querySelector('#step-7-home-btn');
+    if (step7Prev) step7Prev.addEventListener('click', () => goToStep(6));
+    if (step7Home) step7Home.addEventListener('click', () => goToStep(1));
   }
 
   async function uploadAndAnalyzeContract() {
@@ -1618,8 +2103,6 @@
     try {
       const formData = new FormData();
       formData.append('contract_file', file);
-      const priorAmountValue = document.getElementById('input-prior-amount')?.value || '0';
-      formData.append('senior_claim_amount', priorAmountValue.replace(/,/g, ''));
 
       const res = await fetch('/analyze', { method: 'POST', body: formData });
       if (!res.ok) throw new Error('계약서 분석 실패');
@@ -1659,8 +2142,8 @@
     // 특약사항 검토 (위험 조항만 표시)
     renderClauseRisks(data.clause_risks);
 
-    // 교차검증 결과
-    renderCrossCheckResult(data.cross_check_result);
+    // 교차검증 결과 (상세 항목 포함)
+    renderCrossCheckResult(data.cross_check_result, data.cross_check_items);
 
     // 최종 분석 3종 (위험도 분석 / 보증보험 가입예상 / AI 종합의견) - 교차검증 결과 화면 아래에 이어서 표시
     fetchAndRenderFinalAnalysis();
@@ -1783,7 +2266,7 @@
     const uploadBtn = $("#doc-upload-submit-btn");
     if (uploadBtn) uploadBtn.addEventListener("click", analyze);
 
-    ensureCrossCheckButton();
+    // ensureCrossCheckButton() 제거 - 교차검증은 자동 실행됨
     initCancelFlow();
     initChat();
 

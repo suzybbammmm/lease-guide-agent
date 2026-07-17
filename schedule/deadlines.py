@@ -8,7 +8,8 @@ from typing import Dict, Optional
 def calculate_deadlines(
     contract_date: Optional[str] = None,
     balance_date: Optional[str] = None,
-    move_in_date: Optional[str] = None
+    move_in_date: Optional[str] = None,
+    contract_end_date: Optional[str] = None
 ) -> Dict[str, str]:
     """
     계약 단계별 기한을 계산합니다 (F-10).
@@ -17,73 +18,98 @@ def calculate_deadlines(
         contract_date: 계약 체결일 (YYYY-MM-DD)
         balance_date: 잔금 지급일 (YYYY-MM-DD)
         move_in_date: 실제 입주일 (YYYY-MM-DD)
+        contract_end_date: 계약 종료일 (YYYY-MM-DD)
 
     Returns:
         {
-            "전입신고": "2024-01-15 (입주 후 14일 이내 권장, 공식 확인 필요)",
-            "확정일자": "2024-01-15 (전입신고와 같은 날 권장, 공식 확인 필요)",
-            "보증보험가입": "2024-01-10 (잔금 전까지 권장, 공식 확인 필요)",
-            "계약종료": "2025-01-01 (계약서 확인 필요)",
+            "잔금송금": "2026-09-15",
+            "입주일자": "2026-09-15",
+            "전입신고": "2026-09-29 (입주 후 14일 이내)",
+            "확정일자": "2026-09-29 (전입신고와 같은 날 권장)",
+            "임대차계약신고": "2026-10-15 (계약일로부터 30일 이내)",
+            "보증보험가입": "2026-09-12 (잔금 전까지)",
+            "계약갱신일": "2028-09-15",
             "notice": "⚠️ 모든 일정은 참고용이며, 반드시 공식 기관에 확인하세요."
         }
-
-    Notes:
-        - 전입신고: move_in_date 기준 14일 이내 참고 안내
-        - move_in_date가 없으면 "입주일을 입력해주세요" 안내
-        - 확정일자: 전입신고와 같은 날 권장
-        - 보증보험가입: balance_date 이전 권장
-        - 계약종료: 계산 불가 (계약서 명시 내용 확인 필요)
     """
     result = {}
 
     # 공통 안내 메시지
     result["notice"] = "⚠️ 모든 일정은 참고용이며, 반드시 공식 기관에 확인하세요."
 
-    # 1. 전입신고 (실제 입주일 기준 14일 이내 권장)
+    # 1. 잔금송금 (계약서에서 추출한 날짜 그대로 표시)
+    if balance_date:
+        try:
+            balance_dt = datetime.strptime(balance_date, "%Y-%m-%d")
+            result["잔금송금"] = balance_dt.strftime('%Y-%m-%d')
+        except ValueError:
+            result["잔금송금"] = "확인 필요"
+    else:
+        result["잔금송금"] = "확인 필요"
+
+    # 2. 입주일자 (계약서에서 추출한 날짜 그대로 표시)
+    if move_in_date:
+        try:
+            move_in_dt = datetime.strptime(move_in_date, "%Y-%m-%d")
+            result["입주일자"] = move_in_dt.strftime('%Y-%m-%d')
+        except ValueError:
+            result["입주일자"] = "확인 필요"
+    else:
+        result["입주일자"] = "확인 필요"
+
+    # 3. 전입신고 (실제 입주일 기준 14일 이내)
     if move_in_date:
         try:
             move_in_dt = datetime.strptime(move_in_date, "%Y-%m-%d")
             registration_deadline = move_in_dt + timedelta(days=14)
-            result["전입신고"] = (
-                f"{registration_deadline.strftime('%Y-%m-%d')} "
-                f"(입주 후 14일 이내 권장, 공식 확인 필요)"
-            )
+            result["전입신고"] = registration_deadline.strftime('%Y-%m-%d')
         except ValueError:
-            result["전입신고"] = "입주일 형식 오류 (YYYY-MM-DD 형식 필요)"
+            result["전입신고"] = "확인 필요"
     else:
-        result["전입신고"] = "입주일을 입력해주세요 (입주 후 14일 이내 권장)"
+        result["전입신고"] = "확인 필요"
 
-    # 2. 확정일자 (전입신고와 같은 날 권장)
+    # 4. 확정일자 (전입신고와 같은 날 권장, 입주 후 15일)
     if move_in_date:
         try:
             move_in_dt = datetime.strptime(move_in_date, "%Y-%m-%d")
-            confirmed_date_deadline = move_in_dt + timedelta(days=14)
-            result["확정일자"] = (
-                f"{confirmed_date_deadline.strftime('%Y-%m-%d')} "
-                f"(전입신고와 같은 날 권장, 공식 확인 필요)"
-            )
+            confirmed_date_deadline = move_in_dt + timedelta(days=15)
+            result["확정일자"] = confirmed_date_deadline.strftime('%Y-%m-%d')
         except ValueError:
-            result["확정일자"] = "입주일 형식 오류 (YYYY-MM-DD 형식 필요)"
+            result["확정일자"] = "확인 필요"
     else:
-        result["확정일자"] = "입주일을 입력해주세요 (전입신고와 같은 날 권장)"
+        result["확정일자"] = "확인 필요"
 
-    # 3. 보증보험가입 (잔금 지급일 이전 권장)
+    # 5. 임대차계약신고 (계약일로부터 30일 이내)
+    if contract_date:
+        try:
+            contract_dt = datetime.strptime(contract_date, "%Y-%m-%d")
+            contract_report_deadline = contract_dt + timedelta(days=30)
+            result["임대차계약신고"] = contract_report_deadline.strftime('%Y-%m-%d')
+        except ValueError:
+            result["임대차계약신고"] = "확인 필요"
+    else:
+        result["임대차계약신고"] = "확인 필요"
+
+    # 6. 보증보험가입 (잔금일 3일 전)
     if balance_date:
         try:
             balance_dt = datetime.strptime(balance_date, "%Y-%m-%d")
-            # 잔금일 3일 전을 권장 기한으로 설정
             insurance_deadline = balance_dt - timedelta(days=3)
-            result["보증보험가입"] = (
-                f"{insurance_deadline.strftime('%Y-%m-%d')} "
-                f"(잔금 전까지 권장, 공식 확인 필요)"
-            )
+            result["보증보험가입"] = insurance_deadline.strftime('%Y-%m-%d')
         except ValueError:
-            result["보증보험가입"] = "잔금일 형식 오류 (YYYY-MM-DD 형식 필요)"
+            result["보증보험가입"] = "확인 필요"
     else:
-        result["보증보험가입"] = "잔금일을 입력해주세요 (잔금 전까지 권장)"
+        result["보증보험가입"] = "확인 필요"
 
-    # 4. 계약종료 (계약서에 명시된 내용 확인 필요, 자동 계산 불가)
-    result["계약종료"] = "계약서에서 계약 종료일을 확인하세요"
+    # 7. 계약갱신일 (계약 종료일, 계약서에서 추출)
+    if contract_end_date:
+        try:
+            end_dt = datetime.strptime(contract_end_date, "%Y-%m-%d")
+            result["계약갱신일"] = end_dt.strftime('%Y-%m-%d')
+        except ValueError:
+            result["계약갱신일"] = "확인 필요"
+    else:
+        result["계약갱신일"] = "확인 필요"
 
     return result
 

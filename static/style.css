@@ -2006,7 +2006,7 @@ html, body {
 /* --- 사이드바 --- */
 
 .app-sidebar {
-  width: 168px;
+  width: 280px;
   flex-shrink: 0;
   background: var(--sidebar-bg);
   padding: 1.25rem 1rem;
