@@ -27,12 +27,37 @@ def generate_report(state: ContractState) -> ContractState:
 
     실제 구현 시:
     - state의 모든 분석 결과(위험도, 특약, 필수항목, 교차검증 등)를 종합
+    - 새로 추가된 4개 딕셔너리(registry_data, contract_data, market_data, building_data) 활용
     - PDF 형태의 계약 리포트 파일 생성
     - 파일 경로를 state["report_path"]에 저장
 
     TODO: Day 2에 실제 구현 (reportlab 또는 weasyprint 사용)
     """
     print("[INFO] generate_report 스텁 호출됨 - 실제 구현 필요")
+
+    # Day2: 새로 추가된 4개 딕셔너리 참조 (실제 구현 시 사용)
+    registry_data = state.get("registry_data") or {}
+    contract_data = state.get("contract_data") or {}
+    market_data = state.get("market_data") or {}
+    building_data = state.get("building_data") or {}
+
+    # 실제 구현 시 활용할 데이터:
+    # - registry_data: {address, max_claim_amount, seizure_detected, owner_name}
+    # - contract_data: {deposit_amount, contract_period, landlord_name, landlord_rrn_prefix}
+    # - market_data: {market_price, transaction_date, detail}
+    # - building_data: {is_violation_building, usage_type, detail}
+
+    # 기존 state 데이터와 함께 종합하여 리포트 생성
+    # - risk_level, risk_ratio, risk_items
+    # - clause_risks, missing_fields
+    # - cross_check_result
+    # - contract_summary, deadlines
+
+    print(f"  - registry_data: {registry_data.get('address', 'N/A')}")
+    print(f"  - contract_data: {contract_data.get('deposit_amount', 'N/A')}")
+    print(f"  - market_data: {market_data.get('market_price', 'N/A')}만원")
+    print(f"  - building_data: {building_data.get('usage_type', 'N/A')}")
+
     state["guide"] = "📄 계약 리포트 생성 기능은 추후 구현 예정입니다."
     return state
 

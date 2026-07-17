@@ -16,12 +16,16 @@ load_dotenv()
 
 # 내부 모듈 임포트
 from agent.state import ContractState, reset_state, update_stage  # Day 3, A: update_stage 활성화
-from agent.nodes import detect_stage_transition, cross_check, summarize_registry_ocr  # B 구현 완료로 활성화
+from agent.nodes import (
+    detect_stage_transition, cross_check, summarize_registry_ocr,
+    calculate_risk_ratio, estimate_guarantee_insurance, generate_final_opinion  # Day 2, A: 최종분석 함수들
+)
 from agent.qa_node import answer_question  # B 구현 완료로 활성화 (F-1/F-7 자동 라우팅)
 from agent.graph import graph  # Day 2, A: 그래프 임포트 활성화
 from ocr.extractor import extract_text_from_pdf
 from rag.retriever import search_glossary  # B 구현 완료로 활성화 (F-2)
 from schedule.deadlines import calculate_deadlines, format_deadline_message  # Day 3, A: 기한 계산 임포트
+from building.report import get_building_violation_status, get_recent_transaction_price  # Day 2, A: 건물 리포트 연동
 
 # FastAPI 앱 초기화
 app = FastAPI(title="Lease Guide Agent", version="1.0.0")
@@ -70,6 +74,8 @@ class AnalyzeResponse(BaseModel):
     clause_risks: list = []  # 특약 위험도 분석 결과 (F-5)
     cross_check_result: str = ""  # 교차검증 결과 (F-6)
     contract_details: Optional[dict] = None  # 계약서 핵심 정보 (표 형식 UI용)
+    building_data: Optional[dict] = None  # 건물 리포트 (위반건축물 여부, Day2)
+    market_data: Optional[dict] = None  # 실거래가 정보 (최근 실거래가, Day2)
 
 
 class CrossCheckResponse(BaseModel):
@@ -81,6 +87,13 @@ class CrossCheckResponse(BaseModel):
 class NotificationResponse(BaseModel):
     """기한 알림 목록 (F-10)"""
     deadlines: dict
+
+
+class FinalAnalysisResponse(BaseModel):
+    """최종 분석 결과 (Day2 신규)"""
+    risk_analysis: dict  # 위험도 분석 결과 (risk_ratio 등)
+    insurance_estimate: dict  # 보증보험 가입예상
+    final_opinion: str  # AI 최종 종합의견
 
 
 # ============================================
@@ -181,6 +194,10 @@ async def analyze_contract(
     registry_summary = None
     contract_details = None  # 계약서 핵심 정보 저장용
 
+    # 등기부등본에서 추출한 정보 (registry_data 구성용)
+    extracted_address = None
+    extracted_owner = None
+
     # 1. 등기부등본 처리
     if registry_file is not None:
         registry_result = _process_pdf_upload(registry_file)
@@ -250,6 +267,7 @@ async def analyze_contract(
                     continue
 
                 print(f"\n📍 최종 소재지: {addr}")
+                extracted_address = addr  # registry_data 구성용
                 address_found = True
                 break
             else:
@@ -266,6 +284,7 @@ async def analyze_contract(
         for pattern in owner_patterns:
             match = re.search(pattern, reg_text)
             if match:
+                extracted_owner = match.group(1)  # registry_data 구성용
                 print(f"👤 소유자: {match.group(1)}")
                 break
 
@@ -535,6 +554,66 @@ async def analyze_contract(
             }
         )
 
+        # ========== Day2: 등기부등본 분석 완료 시 자동 파이프라인 ==========
+        # 1. registry_data 구성 (등기부등본이 업로드된 경우에만)
+        if registry_file is not None and extracted_address:
+            print("\n" + "=" * 80)
+            print("[등기부등본 분석 후 자동 파이프라인 실행]")
+            print("=" * 80)
+
+            # result에서 분석 결과 가져오기
+            max_claim_amount = 0.0
+            # nodes.py의 analyze_risk()가 raw_text에서 채권최고액을 추출하므로 result에서 가져옴
+            risk_items = result.get("risk_items", [])
+            for item in risk_items:
+                if "근저당" in item or "채권최고액" in item:
+                    # "근저당 5000만원" 형식에서 숫자 추출
+                    amount_match = re.search(r"([0-9,]+)\s*만원", item)
+                    if amount_match:
+                        max_claim_amount = float(amount_match.group(1).replace(",", ""))
+                        break
+
+            registry_data = {
+                "address": extracted_address,
+                "max_claim_amount": max_claim_amount,
+                "seizure_detected": result.get("seizure_detected", False),
+                "owner_name": extracted_owner or result.get("owner_name", "")
+            }
+            state["registry_data"] = registry_data
+            print(f"✓ registry_data 구성 완료: {registry_data}")
+
+            # 2. 건물 리포트 조회 (위반건축물 여부)
+            print(f"\n[건물 리포트 조회] 주소: {extracted_address}")
+            try:
+                violation_result = get_building_violation_status(extracted_address)
+                building_data = {
+                    "is_violation_building": violation_result["status"] == "위반건축물",
+                    "usage_type": violation_result["status"],
+                    "detail": violation_result.get("detail", "")
+                }
+                state["building_data"] = building_data
+                print(f"✓ building_data 저장 완료: {building_data}")
+            except Exception as e:
+                print(f"⚠️  건물 리포트 조회 실패: {e}")
+                state["building_data"] = None
+
+            # 3. 실거래가 조회
+            print(f"\n[실거래가 조회] 주소: {extracted_address}")
+            try:
+                trade_result = get_recent_transaction_price(extracted_address)
+                market_data = {
+                    "market_price": trade_result.get("recent_price"),  # 만원 단위
+                    "transaction_date": None,  # TradePriceResult에는 날짜 정보가 없으므로 None
+                    "detail": trade_result.get("detail", "")
+                }
+                state["market_data"] = market_data
+                print(f"✓ market_data 저장 완료: {market_data}")
+            except Exception as e:
+                print(f"⚠️  실거래가 조회 실패: {e}")
+                state["market_data"] = None
+
+            print("=" * 80 + "\n")
+
         # 5. 결과 반환 (low_confidence_fields 및 OCR 원시 데이터, LLM 요약 포함)
         risk_ratio_value = result.get("risk_ratio", None)
         seizure_detected_value = result.get("seizure_detected", False)
@@ -590,7 +669,9 @@ async def analyze_contract(
             registry_summary=registry_summary,
             clause_risks=result.get("clause_risks", []),
             cross_check_result=result.get("cross_check_result", ""),
-            contract_details=contract_details
+            contract_details=contract_details,
+            building_data=state.get("building_data"),  # Day2: 건물 리포트
+            market_data=state.get("market_data")  # Day2: 실거래가 정보
         )
     except Exception as e:
         raise HTTPException(
@@ -781,6 +862,92 @@ async def get_notifications(id: str):
         response_data["current_stage_message"] = deadline_message
 
     return NotificationResponse(deadlines=response_data)
+
+
+# ============================================
+# 엔드포인트 8: POST /final-analysis - 최종 종합 분석 (Day2 신규)
+# ============================================
+
+@app.post("/final-analysis", response_model=FinalAnalysisResponse)
+async def perform_final_analysis():
+    """
+    계약서 분석과 교차검증이 완료된 후 최종 종합 분석을 수행합니다.
+
+    처리 순서:
+    1. 위험도 계산 (market_data는 1단계에서 저장한 값 재사용)
+    2. 보증보험 가입예상 판정
+    3. AI 최종 종합의견 생성
+
+    Returns:
+        {
+            "risk_analysis": {
+                "risk_ratio": 75.5,
+                "market_price": 50000,
+                "max_claim_amount": 30000,
+                "senior_claim_amount": 5000,
+                "detail": "근저당 비율 상세 설명"
+            },
+            "insurance_estimate": {
+                "insurance_level": "보통",
+                "reasons": ["항목1", "항목2"],
+                "notice": "보증기관 직접 확인 필요 고지문"
+            },
+            "final_opinion": "AI 종합의견 3~4문장"
+        }
+
+    Day2 신규 추가 엔드포인트.
+    """
+    global state
+
+    # 1. 위험도 계산 (market_data 재사용)
+    registry_data = state.get("registry_data") or {}
+    market_data = state.get("market_data") or {}
+
+    max_claim_amount = registry_data.get("max_claim_amount", 0.0)
+    senior_claim_amount = state.get("senior_claim_amount", 0.0)
+    market_price = market_data.get("market_price", 0.0)  # 1단계에서 저장한 값 재사용
+
+    print(f"\n[최종 분석] 위험도 계산 시작")
+    print(f"  - max_claim_amount: {max_claim_amount}만원")
+    print(f"  - senior_claim_amount: {senior_claim_amount}만원")
+    print(f"  - market_price: {market_price}만원 (1단계 저장값 재사용)")
+
+    risk_ratio = calculate_risk_ratio(
+        max_claim_amount=max_claim_amount,
+        market_price=market_price or 0.0,  # None이면 0.0으로 처리
+        senior_claim_amount=senior_claim_amount
+    )
+
+    risk_analysis = {
+        "risk_ratio": risk_ratio,
+        "market_price": market_price,
+        "max_claim_amount": max_claim_amount,
+        "senior_claim_amount": senior_claim_amount,
+        "detail": (
+            f"근저당 비율 {risk_ratio:.1f}% = (채권최고액 {max_claim_amount:,.0f}만원 + "
+            f"선순위 {senior_claim_amount:,.0f}만원) ÷ 시세 {market_price:,.0f}만원 × 100"
+            if risk_ratio is not None
+            else "시세 정보가 없어 근저당 비율을 계산할 수 없습니다."
+        )
+    }
+
+    print(f"  ✓ 위험도 계산 완료: {risk_ratio}%")
+
+    # 2. 보증보험 가입예상
+    print(f"\n[최종 분석] 보증보험 가입예상 시작")
+    insurance_estimate = estimate_guarantee_insurance(state)
+    print(f"  ✓ 보증보험 가입예상 완료: {insurance_estimate['insurance_level']}")
+
+    # 3. AI 최종 종합의견
+    print(f"\n[최종 분석] AI 종합의견 생성 시작")
+    final_opinion = generate_final_opinion(state)
+    print(f"  ✓ AI 종합의견 생성 완료 ({len(final_opinion)}자)")
+
+    return FinalAnalysisResponse(
+        risk_analysis=risk_analysis,
+        insurance_estimate=insurance_estimate,
+        final_opinion=final_opinion
+    )
 
 
 # ============================================
