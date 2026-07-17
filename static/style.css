@@ -2388,6 +2388,81 @@ html, body {
   color: var(--text-primary);
 }
 
+/* 압류 경고 Alert Card */
+.seizure-alert-card {
+  background: #FEF2F2;
+  border-left: 6px solid #EF4444;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 24px;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.1);
+}
+
+.seizure-alert-card.hidden {
+  display: none;
+}
+
+.seizure-alert-icon {
+  font-size: 32px;
+  margin-bottom: 12px;
+  line-height: 1;
+}
+
+.seizure-alert-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: #991B1B;
+  margin: 0 0 16px 0;
+}
+
+.seizure-alert-body {
+  margin-bottom: 16px;
+  line-height: 1.8;
+}
+
+.seizure-alert-body p {
+  margin: 0 0 12px 0;
+  color: #450A0A;
+  font-size: 15px;
+}
+
+.seizure-alert-body p:last-child {
+  margin-bottom: 0;
+  font-weight: 600;
+}
+
+.seizure-alert-footer {
+  background: #FEE2E2;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.seizure-alert-footer p {
+  margin: 0;
+  color: #7F1D1D;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.seizure-glossary-btn {
+  width: 100%;
+  padding: 12px 20px;
+  font-size: 15px;
+  font-weight: 600;
+  background: #FFFFFF;
+  color: #EF4444;
+  border: 2px solid #EF4444;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.seizure-glossary-btn:hover {
+  background: #EF4444;
+  color: #FFFFFF;
+}
+
 @media (max-width: 860px) {
   .phase-tab-nav {
     flex-wrap: wrap;
@@ -2399,5 +2474,94 @@ html, body {
 
   .phase-side-col {
     width: 100%;
+  }
+
+  .seizure-alert-card {
+    padding: 16px;
+  }
+
+  .seizure-alert-title {
+    font-size: 18px;
+  }
+
+  .seizure-alert-body p {
+    font-size: 14px;
+  }
+}
+
+/* ============================================
+   경고 박스 애니메이션
+   ============================================ */
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.8;
+    transform: scale(1.05);
+  }
+}
+
+/* ============================================
+   계약 한눈에 보기 - 가독성 개선
+   ============================================ */
+
+.contract-summary-card {
+  max-width: 720px; /* 기존보다 좁게 조정 */
+  margin: 0 auto 20px auto; /* 중앙 정렬 */
+  background: #FFFFFF;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-card);
+  padding: 24px 28px;
+  box-shadow: 0 4px 12px rgba(29, 95, 209, 0.12);
+}
+
+.contract-summary-card h3 {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0 0 18px 0;
+  border-bottom: 2px solid var(--accent);
+  padding-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.contract-summary-card .summary-content {
+  font-size: 15px;
+  line-height: 1.9;
+  color: var(--text-secondary);
+}
+
+.contract-summary-card .summary-content br {
+  display: block;
+  content: "";
+  margin: 6px 0;
+}
+
+.contract-summary-card .summary-highlight {
+  background: var(--color-primary-light);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}
+
+/* 반응형: 모바일에서 너비 조정 */
+@media (max-width: 860px) {
+  .contract-summary-card {
+    max-width: 100%;
+    padding: 20px 24px;
+  }
+
+  .contract-summary-card h3 {
+    font-size: 18px;
+  }
+
+  .contract-summary-card .summary-content {
+    font-size: 14px;
   }
 }

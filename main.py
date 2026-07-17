@@ -68,6 +68,8 @@ class AnalyzeResponse(BaseModel):
     contract_ocr_data: Optional[dict] = None  # 계약서 OCR 원시 데이터
     registry_summary: Optional[dict] = None  # 등기부등본 LLM 요약 (표제부/갑구/을구)
     clause_risks: list = []  # 특약 위험도 분석 결과 (F-5)
+    cross_check_result: str = ""  # 교차검증 결과 (F-6)
+    contract_details: Optional[dict] = None  # 계약서 핵심 정보 (표 형식 UI용)
 
 
 class CrossCheckResponse(BaseModel):
@@ -177,6 +179,7 @@ async def analyze_contract(
     registry_ocr = None
     contract_ocr = None
     registry_summary = None
+    contract_details = None  # 계약서 핵심 정보 저장용
 
     # 1. 등기부등본 처리
     if registry_file is not None:
@@ -308,6 +311,23 @@ async def analyze_contract(
         print("\n[주요 정보 추출 결과]")
         print("-" * 80)
 
+        # 계약서 핵심 정보 저장용 dict 초기화
+        contract_details = {
+            "contract_type": None,
+            "address": None,
+            "deposit": None,
+            "monthly_rent": None,
+            "period_start": None,
+            "period_end": None,
+            "period_years": None,  # 계약 기간 (연수)
+            "move_in_date": None,
+            "balance_date": None,  # 잔금 지급일
+            "landlord_name": None,
+            "tenant_name": None,
+            "special_terms_count": 0,
+            "brokerage_fee": None
+        }
+
         # 주소 추출 (우선순위: 시도명 직접 매칭 > 레이블 기반)
         print("\n[주소 추출 시도]")
         address_patterns = [
@@ -354,6 +374,7 @@ async def analyze_contract(
                     continue
 
                 print(f"\n📍 최종 주소: {addr}")
+                contract_details["address"] = addr
                 address_found = True
                 break
             else:
@@ -379,13 +400,23 @@ async def analyze_contract(
             if match:
                 groups = match.groups()
                 if i == 0 and len(groups) >= 6:  # 패턴 1
-                    print(f"📅 계약기간: {groups[0]}.{groups[1]}.{groups[2]} ~ {groups[3]}.{groups[4]}.{groups[5]}")
+                    start_str = f"{groups[0]}.{groups[1].zfill(2)}.{groups[2].zfill(2)}"
+                    end_str = f"{groups[3]}.{groups[4].zfill(2)}.{groups[5].zfill(2)}"
+                    print(f"📅 계약기간: {start_str} ~ {end_str}")
+                    contract_details["period_start"] = start_str
+                    contract_details["period_end"] = end_str
                     break
                 elif i == 1 and len(groups) >= 6:  # 패턴 2
-                    print(f"📅 인도일: {groups[0]}.{groups[1]}.{groups[2]} / 종료일: {groups[3]}.{groups[4]}.{groups[5]}")
+                    start_str = f"{groups[0]}.{groups[1].zfill(2)}.{groups[2].zfill(2)}"
+                    end_str = f"{groups[3]}.{groups[4].zfill(2)}.{groups[5].zfill(2)}"
+                    print(f"📅 인도일: {start_str} / 종료일: {end_str}")
+                    contract_details["move_in_date"] = start_str
+                    contract_details["period_end"] = end_str
                     break
                 elif i == 2 and len(groups) >= 3:  # 패턴 3
-                    print(f"📅 계약종료일: {groups[0]}.{groups[1]}.{groups[2]}")
+                    end_str = f"{groups[0]}.{groups[1].zfill(2)}.{groups[2].zfill(2)}"
+                    print(f"📅 계약종료일: {end_str}")
+                    contract_details["period_end"] = end_str
                     break
 
         # 보증금 추출 (개선: 괄호 안 금액 우선, 한글 금액도 대응)
@@ -397,23 +428,36 @@ async def analyze_contract(
         for pattern in deposit_patterns:
             match = re.search(pattern, text)
             if match:
-                print(f"💰 보증금: {match.group(1)}원")
+                deposit_amount = match.group(1)
+                print(f"💰 보증금: {deposit_amount}원")
+                contract_details["deposit"] = deposit_amount
                 break
 
         # 월세 추출 (개선: "해당 없음" 체크)
         if re.search(r"차임\s*\(월세\)\s*해당\s*없음", text):
             print(f"💵 월세: 0원 (전세)")
+            contract_details["monthly_rent"] = "0"
+            contract_details["contract_type"] = "전세"
         else:
             rent_patterns = [
                 r"차임\s*\(월세\)[^0-9]*?\(₩\s*([0-9,]+)\)",  # 괄호 안 숫자
                 r"(?:월세|차임)[:\s]*금\s*([0-9,]+)\s*원",
                 r"(?:월세|차임)[:\s]*([0-9,]+)\s*원",
             ]
+            rent_found = False
             for pattern in rent_patterns:
                 match = re.search(pattern, text)
                 if match:
-                    print(f"💵 월세: {match.group(1)}원")
+                    rent_amount = match.group(1)
+                    print(f"💵 월세: {rent_amount}원")
+                    contract_details["monthly_rent"] = rent_amount
+                    contract_details["contract_type"] = "월세"
+                    rent_found = True
                     break
+            if not rent_found:
+                # 월세 패턴을 찾지 못했지만 해당없음도 아니면 전세로 추정
+                contract_details["contract_type"] = "전세"
+                contract_details["monthly_rent"] = "0"
 
         # 특약사항 추출 (간단한 확인)
         special_match = re.search(r"특약(?:사항)?[:：\s]*([\s\S]{0,200})", text)
@@ -421,10 +465,37 @@ async def analyze_contract(
             special_text = special_match.group(1).strip()
             if special_text and len(special_text) > 10:
                 print(f"📝 특약사항: {special_text[:100]}{'...' if len(special_text) > 100 else ''}")
+                # 특약사항 개수 추정 (• 또는 숫자. 로 시작하는 항목 수)
+                special_items = len(re.findall(r'(?:^|\n)\s*(?:•|\d+\.)', special_text))
+                if special_items > 0:
+                    contract_details["special_terms_count"] = special_items
             else:
                 print(f"📝 특약사항: (특약 없음 또는 다음 페이지)")
         else:
             print(f"📝 특약사항: (특약란 미발견 - OCR 다음 페이지 필요)")
+
+        # 임대인/임차인 이름 추출
+        landlord_match = re.search(r"임대인[^\n]*?성\s*명[:\s]*([가-힣]{2,4})", text)
+        if landlord_match:
+            contract_details["landlord_name"] = landlord_match.group(1)
+            print(f"👤 임대인: {landlord_match.group(1)}")
+
+        tenant_match = re.search(r"임차인[^\n]*?성\s*명[:\s]*([가-힣]{2,4})", text)
+        if tenant_match:
+            contract_details["tenant_name"] = tenant_match.group(1)
+            print(f"👥 임차인: {tenant_match.group(1)}")
+
+        # 중개보수 추출
+        brokerage_patterns = [
+            r"중개보수[^0-9]*?([0-9,]+)\s*원",
+            r"중개\s*수수료[^0-9]*?([0-9,]+)\s*원",
+        ]
+        for pattern in brokerage_patterns:
+            match = re.search(pattern, text)
+            if match:
+                contract_details["brokerage_fee"] = match.group(1)
+                print(f"🏦 중개보수: {match.group(1)}원")
+                break
 
         print("-" * 80 + "\n")
     else:
@@ -439,7 +510,23 @@ async def analyze_contract(
 
     # 4. 그래프 실행 (전체 분석 파이프라인)
     try:
-        # Day 2, A: 그래프 호출 활성화 (recursion_limit=10, thread_id 포함)
+        # 등기부등본과 계약서 중 하나만 업로드된 경우에 맞게 Stage 설정
+        if registry_file is not None and contract_file is None:
+            # 등기부등본만 업로드 → Phase 1 실행
+            print("[INFO] Phase 1 (등기부등본 분석) 실행 중...")
+            state["stage"] = "등기부등본분석중"
+        elif contract_file is not None and registry_file is None:
+            # 계약서만 업로드 → Phase 2 실행
+            print("[INFO] Phase 2 (계약서 검토) 실행 중...")
+            state["stage"] = "계약서검토중"
+        else:
+            # 둘 다 업로드된 경우는 에러 (UI에서 차단되어야 함)
+            raise HTTPException(
+                status_code=400,
+                detail="등기부등본과 계약서는 순서대로 업로드해주세요. 한 번에 하나씩만 업로드 가능합니다."
+            )
+
+        # 그래프 실행
         result = graph.invoke(
             state,
             config={
@@ -448,16 +535,45 @@ async def analyze_contract(
             }
         )
 
-        # B의 analyze_risk()는 규칙기반 계산에 집중하도록 stage를 건드리지 않으므로,
-        # 분석이 끝난 시점에 main.py가 명시적으로 다음 단계로 전환한다.
-        state = update_stage(result, "계약서검토중")
-
         # 5. 결과 반환 (low_confidence_fields 및 OCR 원시 데이터, LLM 요약 포함)
         risk_ratio_value = result.get("risk_ratio", None)
         seizure_detected_value = result.get("seizure_detected", False)
         print(f"[DEBUG] main.py - risk_ratio 값: {risk_ratio_value} (타입: {type(risk_ratio_value)})")
         print(f"[DEBUG] main.py - risk_level 값: {result.get('risk_level', '')}")
         print(f"[DEBUG] main.py - seizure_detected 값: {seizure_detected_value}")
+
+        # ========== State에서 추출한 정확한 값으로 contract_details 업데이트 ==========
+        # nodes.py의 summarize_contract()에서 정규식으로 추출한 값을 우선 사용
+        if contract_details:
+            # 임대인/임차인 (State 우선)
+            if result.get("landlord_name"):
+                contract_details["landlord_name"] = result.get("landlord_name")
+                print(f"[DEBUG] main.py - contract_details 업데이트: landlord_name = {result.get('landlord_name')}")
+
+            if result.get("tenant_name"):
+                contract_details["tenant_name"] = result.get("tenant_name")
+                print(f"[DEBUG] main.py - contract_details 업데이트: tenant_name = {result.get('tenant_name')}")
+
+            # 중개보수 (State 우선)
+            if result.get("brokerage_fee"):
+                contract_details["brokerage_fee"] = result.get("brokerage_fee")
+                print(f"[DEBUG] main.py - contract_details 업데이트: brokerage_fee = {result.get('brokerage_fee')}")
+
+            # contract_summary에서 period/balance_date 파싱
+            summary = result.get("contract_summary", "")
+
+            # 계약기간: "2026.09.15 ~ 2028.09.14 (약 2년)"
+            period_match = re.search(r"(\d{4}\.\d{2}\.\d{2})\s*~\s*(\d{4}\.\d{2}\.\d{2})", summary)
+            if period_match:
+                contract_details["period_start"] = period_match.group(1)
+                contract_details["period_end"] = period_match.group(2)
+                print(f"[DEBUG] main.py - contract_details 업데이트: period_start = {period_match.group(1)}, period_end = {period_match.group(2)}")
+
+            # 잔금 지급일: "잔금 지급일 2026.09.15"
+            balance_match = re.search(r"잔금\s*지급일\s*(\d{4}\.\d{2}\.\d{2})", summary)
+            if balance_match:
+                contract_details["balance_date"] = balance_match.group(1)
+                print(f"[DEBUG] main.py - contract_details 업데이트: balance_date = {balance_match.group(1)}")
 
         return AnalyzeResponse(
             risk_level=result.get("risk_level", ""),
@@ -472,7 +588,9 @@ async def analyze_contract(
             registry_ocr_data=registry_ocr,
             contract_ocr_data=contract_ocr,
             registry_summary=registry_summary,
-            clause_risks=result.get("clause_risks", [])
+            clause_risks=result.get("clause_risks", []),
+            cross_check_result=result.get("cross_check_result", ""),
+            contract_details=contract_details
         )
     except Exception as e:
         raise HTTPException(

@@ -178,6 +178,25 @@
     termEl.parentNode.insertBefore(box, termEl.nextSibling);
   };
 
+  // 용어사전 모달 열기 (압류 경고 카드 등에서 사용)
+  window.openGlossaryModal = function(term) {
+    const glossaryData = glossaryCache[term];
+    if (!glossaryData) {
+      console.warn('[용어사전] 용어를 찾을 수 없습니다:', term);
+      alert('용어 설명을 불러올 수 없습니다.');
+      return;
+    }
+
+    // 간단한 알림창으로 표시 (모달 UI가 없으므로)
+    let message = `📖 ${glossaryData.term}\n\n`;
+    message += `${glossaryData.definition}`;
+    if (glossaryData.example) {
+      message += `\n\n예시: ${glossaryData.example}`;
+    }
+
+    alert(message);
+  };
+
   // ============================================
   // 공통 유틸
   // ============================================
@@ -239,7 +258,7 @@
     const file = fileInput && fileInput.files[0];
     const marketPrice = marketPriceInput ? marketPriceInput.value.replace(/,/g, '') : "";
 
-    // 필수 입력값 검증: PDF, 사용자 시세(필수)
+    // 필수 입력값 검증: 등기부등본 PDF, 사용자 시세(필수)
     if (!file) {
       alert("등기부등본 PDF 파일을 선택해 주세요.");
       return;
@@ -250,7 +269,7 @@
     }
 
     const formData = new FormData();
-    formData.append("registry_file", file);  // main.py가 기대하는 필드명으로 수정
+    formData.append("registry_file", file);
     formData.append("market_price", marketPrice);
     // 선순위 금액은 선택 입력 (미입력 시 0으로 계산 - main.py 기본값과 동일)
     const priorAmount = priorAmountInput && priorAmountInput.value ? priorAmountInput.value.replace(/,/g, '') : "0";
@@ -289,19 +308,46 @@
     console.log("risk_level:", data.risk_level);
     console.log("risk_ratio:", data.risk_ratio);
     console.log("seizure_detected:", data.seizure_detected);
+    console.log("clause_risks:", data.clause_risks);
+    console.log("clause_risks 타입:", typeof data.clause_risks);
+    console.log("clause_risks 배열?:", Array.isArray(data.clause_risks));
+    console.log("clause_risks 길이:", data.clause_risks ? data.clause_risks.length : "undefined");
 
-    // 1) 위험도 배지 색상 및 비율 표시
-    renderRiskBadge(data.risk_level);
-    renderRiskRatio(data.risk_ratio, data.seizure_detected);
+    // 1) 압류 감지 여부에 따라 UI 분기
+    const seizureAlertCard = document.getElementById('seizure-alert-card');
+    const riskRatioPanel = document.getElementById('risk-ratio-panel');
+
+    if (data.seizure_detected) {
+      // 압류 감지 시: 압류 경고 카드 표시, 위험도 게이지/계산 불가 텍스트 숨김
+      if (seizureAlertCard) {
+        seizureAlertCard.classList.remove('hidden');
+        console.log('압류 감지됨 → 압류 경고 카드 표시');
+      }
+      if (riskRatioPanel) {
+        riskRatioPanel.classList.add('hidden');
+        console.log('압류 감지됨 → 위험도 패널 숨김');
+      }
+    } else {
+      // 압류 없음: 압류 경고 카드 숨김, 일반 위험도 분석 표시
+      if (seizureAlertCard) {
+        seizureAlertCard.classList.add('hidden');
+        console.log('압류 없음 → 압류 경고 카드 숨김');
+      }
+      if (riskRatioPanel) {
+        riskRatioPanel.classList.remove('hidden');
+        console.log('압류 없음 → 위험도 패널 표시');
+      }
+      // 일반 위험도 배지 및 비율 표시
+      renderRiskBadge(data.risk_level);
+      renderRiskRatio(data.risk_ratio, data.seizure_detected);
+    }
 
     // 2) 위험 항목 목록 (risk_items)
     renderRiskItems(data.risk_items);
 
-    // 3) 계약서 요약 (contract_summary) - 채팅창에 AI 응답 형태로 표시
+    // 3) 계약서 요약 (contract_summary) - 전용 카드로 표시
     if (data.contract_summary) {
-      // 줄바꿈 문자를 <br>로 변환하여 표시
-      const formattedSummary = escapeHtml(data.contract_summary).replace(/\n/g, '<br>');
-      appendChatBubble("assistant", formattedSummary);
+      renderContractSummary(data.contract_summary);
     }
 
     // 4) 필수 기재사항 누락 안내 (missing_fields)
@@ -321,12 +367,7 @@
       renderRegistryOcrData(data.registry_ocr_data);
     }
 
-    // 8) 계약서 OCR 원시 데이터 렌더링
-    if (data.contract_ocr_data) {
-      renderContractOcrData(data.contract_ocr_data);
-    }
-
-    // 9) 건물 리포트 카드 + 원형 종합 위험도 게이지 (Phase 1 우측)
+    // 8) 건물 리포트 카드 + 원형 종합 위험도 게이지 (Phase 1 우측)
     // data.risk_ratio는 agent/nodes.py의 calculate_risk_ratio() 값을 그대로 사용(실データ).
     // data.building_report는 building/report.py의 calculate_overall_risk() 등이 완성되면
     // 백엔드가 채워줄 자리이며, 아직 없으므로 DUMMY_BUILDING_REPORT로 대체한다.
@@ -530,6 +571,40 @@
     });
   }
 
+  // 계약서 요약을 카드 형태로 렌더링
+  function renderContractSummary(summary) {
+    const container = $("#contract-summary-content");
+    if (!container) {
+      console.warn("contract-summary-content 요소를 찾을 수 없습니다.");
+      return;
+    }
+
+    // 기존 내용 제거
+    container.innerHTML = "";
+
+    // 카드 생성
+    const card = document.createElement("div");
+    card.className = "contract-summary-card";
+
+    const title = document.createElement("h3");
+    title.innerHTML = '📋 계약 한눈에 보기';
+
+    const content = document.createElement("div");
+    content.className = "summary-content";
+
+    // F-2: 용어사전 하이라이팅 적용
+    content.innerHTML = highlightGlossaryTermsInText(
+      escapeHtml(summary).replace(/\n/g, '<br>')
+    );
+
+    card.appendChild(title);
+    card.appendChild(content);
+    container.appendChild(card);
+
+    // 컨테이너를 보이게 설정
+    container.classList.remove('hidden');
+  }
+
   // missing_fields -> "동/호수가 안 써있어요" 형태로 #required-fields-panel에 표시
   function renderMissingFields(missingFields) {
     const panel = $("#required-fields-panel");
@@ -604,85 +679,367 @@
 
   // clause_risks -> 특약 위험 카드 (F-5). 밑줄 + 이유 + 수정 제안 문구
   function renderClauseRisks(clauseRisks) {
+    console.log("=== renderClauseRisks 호출됨 ===");
+    console.log("clauseRisks:", clauseRisks);
+    console.log("타입:", typeof clauseRisks);
+    console.log("배열 여부:", Array.isArray(clauseRisks));
+    console.log("길이:", clauseRisks ? clauseRisks.length : "undefined");
+
     const panel = $("#special-terms-panel");
-    if (!panel) return;
+    console.log("special-terms-panel 요소:", panel);
+    if (!panel) {
+      console.error("❌ special-terms-panel을 찾을 수 없습니다!");
+      return;
+    }
 
     let container = $("#clause-cards");
     if (!container) {
+      console.log("clause-cards 컨테이너 생성");
       container = document.createElement("div");
       container.id = "clause-cards";
       panel.appendChild(container);
     }
     container.innerHTML = "";
 
-    // 특약이 없거나 비어있는 경우
+    // 위험 조항이 없는 경우 안전 메시지 표시
     if (!Array.isArray(clauseRisks) || clauseRisks.length === 0) {
+      console.log("위험 조항 없음 - 안전 메시지 표시");
       const safeCard = document.createElement("div");
-      safeCard.className = "term-safe";
+      safeCard.style.padding = "20px";
       safeCard.style.background = "#F0FDF4";
-      safeCard.style.border = "1px solid #16A34A";
+      safeCard.style.border = "1px solid #86EFAC";
       safeCard.style.borderRadius = "8px";
-      safeCard.style.padding = "16px";
-      safeCard.style.marginTop = "12px";
+      safeCard.style.textAlign = "center";
       safeCard.innerHTML = `
-        <p style="color: #16A34A; font-weight: 600; margin: 0 0 8px 0;">✓ 특약사항 없음</p>
-        <p style="color: #15803D; margin: 0; font-size: 14px;">특약 사항이 없고 표준 조건대로 적용되는 안전한 계약입니다.</p>
+        <div style="font-size: 48px; margin-bottom: 12px;">✓</div>
+        <div style="font-size: 18px; font-weight: 700; color: #16A34A; margin-bottom: 8px;">위험한 특약 조항이 발견되지 않았습니다</div>
+        <div style="font-size: 14px; color: #15803D;">특약 사항을 검토한 결과 임차인에게 불리한 조항이 없는 안전한 계약입니다.</div>
       `;
       container.appendChild(safeCard);
       return;
     }
 
-    // 특약이 있지만 위험 조항이 없는 경우 체크
+    // 실제 위험 조항이 있는지 확인
     const hasRisk = clauseRisks.some(risk => {
       if (typeof risk === "string") return risk.length > 0;
       return risk.clause && risk.clause.length > 0;
     });
 
+    console.log("위험 조항 존재 여부:", hasRisk);
+
     if (!hasRisk) {
+      console.log("위험 조항 없음 - 안전 메시지 표시");
       const safeCard = document.createElement("div");
-      safeCard.className = "term-safe";
+      safeCard.style.padding = "20px";
       safeCard.style.background = "#F0FDF4";
-      safeCard.style.border = "1px solid #16A34A";
+      safeCard.style.border = "1px solid #86EFAC";
       safeCard.style.borderRadius = "8px";
-      safeCard.style.padding = "16px";
-      safeCard.style.marginTop = "12px";
+      safeCard.style.textAlign = "center";
       safeCard.innerHTML = `
-        <p style="color: #16A34A; font-weight: 600; margin: 0 0 8px 0;">✓ 위험한 특약 없음</p>
-        <p style="color: #15803D; margin: 0; font-size: 14px;">특약 사항을 검토한 결과 세입자에게 불리한 조항이 없는 안전한 계약입니다.</p>
+        <div style="font-size: 48px; margin-bottom: 12px;">✓</div>
+        <div style="font-size: 18px; font-weight: 700; color: #16A34A; margin-bottom: 8px;">위험한 특약 조항이 발견되지 않았습니다</div>
+        <div style="font-size: 14px; color: #15803D;">특약 사항을 검토한 결과 임차인에게 불리한 조항이 없는 안전한 계약입니다.</div>
       `;
       container.appendChild(safeCard);
       return;
     }
 
     // 위험 조항이 있는 경우 기존 로직
-    clauseRisks.forEach((risk) => {
+    console.log("✅ 위험 조항 카드 렌더링 시작:", clauseRisks.length + "개");
+    clauseRisks.forEach((risk, index) => {
+      console.log(`  조항 ${index + 1}:`, risk);
+
       // 문자열만 오는 경우 / { clause, reason, revision_request } 객체로 오는 경우 모두 대응
       const clauseText = typeof risk === "string" ? risk : risk.clause || "";
       const reason = typeof risk === "string" ? "" : risk.reason || "";
       const revisionRequest = typeof risk === "string" ? "" : (risk.revision_request || risk.suggestion || "");
 
-      if (!clauseText) return; // 빈 조항은 건너뛰기
+      console.log(`    - clauseText: ${clauseText ? clauseText.substring(0, 50) + "..." : "(없음)"}`);
+      console.log(`    - reason: ${reason || "(없음)"}`);
+      console.log(`    - revisionRequest: ${revisionRequest || "(없음)"}`);
+
+      if (!clauseText) {
+        console.log(`    ⚠️  빈 조항, 건너뜀`);
+        return; // 빈 조항은 건너뛰기
+      }
 
       const card = document.createElement("div");
       card.className = "term-risk";
+      card.style.marginBottom = "20px";
+      card.style.padding = "16px";
+      card.style.border = "1px solid #E5E7EB";
+      card.style.borderRadius = "8px";
+      card.style.background = "#F9FAFB";
 
-      const clauseEl = document.createElement("p");
-      clauseEl.innerHTML = "<u>" + escapeHtml(clauseText) + "</u>";
+      // 번호 헤더
+      const header = document.createElement("div");
+      header.style.display = "flex";
+      header.style.alignItems = "center";
+      header.style.marginBottom = "12px";
+      header.style.fontWeight = "700";
+      header.style.fontSize = "16px";
+      header.style.color = "#991B1B";
+      header.innerHTML = `<span style="display: inline-block; width: 28px; height: 28px; background: #DC2626; color: white; border-radius: 50%; text-align: center; line-height: 28px; margin-right: 10px; font-size: 14px;">${index + 1}</span>위험 조항`;
+      card.appendChild(header);
+
+      // 조항 텍스트 (강조)
+      const clauseEl = document.createElement("div");
+      clauseEl.style.background = "#FEF2F2";
+      clauseEl.style.border = "1px solid #FCA5A5";
+      clauseEl.style.borderRadius = "6px";
+      clauseEl.style.padding = "12px";
+      clauseEl.style.marginBottom = "12px";
+      clauseEl.style.fontWeight = "600";
+      clauseEl.style.color = "#DC2626";
+      clauseEl.style.lineHeight = "1.6";
+      clauseEl.innerHTML = escapeHtml(clauseText);
       card.appendChild(clauseEl);
 
+      // 위험 이유
       if (reason) {
-        const reasonEl = document.createElement("p");
-        reasonEl.textContent = "⚠️ 위험 이유: " + reason;
+        const reasonEl = document.createElement("div");
+        reasonEl.style.marginBottom = "10px";
+        reasonEl.style.fontSize = "14px";
+        reasonEl.style.color = "#1F2937";
+        reasonEl.style.lineHeight = "1.6";
+        reasonEl.innerHTML = `<strong>⚠️ 위험 이유:</strong> ${escapeHtml(reason)}`;
         card.appendChild(reasonEl);
       }
+
+      // 수정 요청 문구
       if (revisionRequest) {
-        const suggestionEl = document.createElement("p");
-        suggestionEl.textContent = "💡 수정 요청 문구: " + revisionRequest;
+        const suggestionEl = document.createElement("div");
+        suggestionEl.style.fontSize = "14px";
+        suggestionEl.style.lineHeight = "1.6";
+        suggestionEl.innerHTML = `<strong style="color: #1D4ED8;">💡 수정 요청 문구:</strong> <span style="color: #1F2937;">${escapeHtml(revisionRequest)}</span>`;
         card.appendChild(suggestionEl);
       }
 
+      console.log(`    ✓ 카드 생성 완료, 컨테이너에 추가`);
       container.appendChild(card);
     });
+
+    console.log("=== renderClauseRisks 완료 ===\n");
+  }
+
+  // ============================================
+  // 계약서 핵심 정보 표 렌더링
+  // ============================================
+
+  function renderContractDetailsTable(details, clauseRisks) {
+    console.log("=== renderContractDetailsTable 호출됨 ===");
+    console.log("details:", details);
+
+    const summaryEl = document.getElementById('contract-summary-content');
+    if (!summaryEl) {
+      console.warn("contract-summary-content 요소를 찾을 수 없습니다.");
+      return;
+    }
+
+    // 특약사항 개수 (clause_risks가 있으면 실제 위험 조항 수, 없으면 추출된 개수)
+    const specialTermsCount = clauseRisks && clauseRisks.length > 0
+      ? clauseRisks.length
+      : (details.special_terms_count || 0);
+
+    // 금액 포맷팅 함수 (이미 콤마가 있는 경우 그대로, 없으면 추가)
+    const formatAmount = (amount) => {
+      if (!amount) return '확인 필요';
+      // 이미 콤마가 있으면 그대로 반환
+      if (amount.includes(',')) return `${amount}원`;
+      // 숫자만 있으면 콤마 추가
+      return `${parseInt(amount).toLocaleString()}원`;
+    };
+
+    // 표 데이터 구성
+    const rows = [
+      { icon: '🏠', label: '계약 유형', value: details.contract_type || '확인 필요' },
+      { icon: '📍', label: '계약 주소', value: details.address || '확인 필요' },
+      { icon: '💰', label: '보증금', value: formatAmount(details.deposit) },
+      { icon: '📗', label: '월세', value: details.monthly_rent === '0' ? '없음 (전세)' : formatAmount(details.monthly_rent) },
+      { icon: '📅', label: '계약기간', value: details.period_start && details.period_end ? `${details.period_start} ~ ${details.period_end}` : (details.period_end || '확인 필요') },
+      { icon: '📆', label: '잔금 지급일', value: details.balance_date || '확인 필요' },
+      { icon: '🔑', label: '입주일', value: details.move_in_date || '확인 필요' },
+      { icon: '👤', label: '임대인', value: details.landlord_name || '확인 필요' },
+      { icon: '👥', label: '임차인', value: details.tenant_name || '확인 필요' },
+      { icon: '📋', label: '특약사항', value: specialTermsCount > 0 ? `${specialTermsCount}건` : '없음' },
+      { icon: '🏦', label: '중개보수', value: formatAmount(details.brokerage_fee) }
+    ];
+
+    // HTML 생성
+    let html = `
+      <div style="
+        background: #FFFFFF;
+        border: 1px solid #E5E7EB;
+        border-radius: 12px;
+        overflow: hidden;
+        margin-bottom: 24px;
+        max-width: 680px;
+        margin-left: auto;
+        margin-right: auto;
+      ">
+        <div style="
+          background: linear-gradient(135deg, #1D5FD1 0%, #4F7CDE 100%);
+          padding: 12px 16px;
+          display: flex;
+          align-items: center;
+        ">
+          <span style="font-size: 20px; margin-right: 10px;">📄</span>
+          <h3 style="
+            margin: 0;
+            font-size: 18px;
+            font-weight: 700;
+            color: #FFFFFF;
+          ">계약 한눈에 보기</h3>
+        </div>
+        <div style="padding: 0;">
+    `;
+
+    rows.forEach((row, index) => {
+      const isLast = index === rows.length - 1;
+      html += `
+        <div style="
+          display: flex;
+          padding: 10px 16px;
+          border-bottom: ${isLast ? 'none' : '1px solid #F3F4F6'};
+        ">
+          <div style="
+            width: 35%;
+            display: flex;
+            align-items: center;
+            color: #6B7280;
+            font-size: 14px;
+            font-weight: 600;
+          ">
+            <span style="font-size: 18px; margin-right: 6px;">${row.icon}</span>
+            ${row.label}
+          </div>
+          <div style="
+            width: 65%;
+            color: #1F2937;
+            font-size: 14px;
+            font-weight: 500;
+            word-break: break-word;
+          ">
+            ${escapeHtml(row.value)}
+          </div>
+        </div>
+      `;
+    });
+
+    html += `
+        </div>
+      </div>
+    `;
+
+    summaryEl.innerHTML = html;
+    console.log("=== renderContractDetailsTable 완료 ===\n");
+  }
+
+  // ============================================
+  // 계약 전 확인사항 경고 박스 렌더링
+  // ============================================
+
+  function renderChecklistWarning(summary) {
+    console.log("=== renderChecklistWarning 호출됨 ===");
+
+    // "계약 전 확인사항:" 찾기
+    const checklistMarker = "계약 전 확인사항:";
+    const markerIndex = summary.indexOf(checklistMarker);
+
+    if (markerIndex === -1) {
+      console.log("계약 전 확인사항을 찾을 수 없습니다.");
+      return;
+    }
+
+    // 확인사항 부분만 추출
+    const checklistPart = summary.substring(markerIndex + checklistMarker.length).trim();
+
+    if (!checklistPart) {
+      console.log("확인사항 내용이 비어있습니다.");
+      return;
+    }
+
+    // 경고 박스를 계약서 요약 다음에 추가
+    const summaryEl = document.getElementById('contract-summary-content');
+    if (!summaryEl) return;
+
+    const warningBox = document.createElement('div');
+    warningBox.style.cssText = `
+      margin: 24px auto;
+      max-width: 680px;
+      background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
+      border: 2px solid #F59E0B;
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);
+    `;
+
+    warningBox.innerHTML = `
+      <div style="
+        display: flex;
+        align-items: center;
+        margin-bottom: 12px;
+        padding-bottom: 10px;
+        border-bottom: 2px solid #F59E0B;
+      ">
+        <div style="
+          font-size: 26px;
+          margin-right: 10px;
+          animation: pulse 2s infinite;
+        ">⚠️</div>
+        <h4 style="
+          margin: 0;
+          font-size: 16px;
+          font-weight: 700;
+          color: #92400E;
+        ">계약 전 반드시 확인하세요!</h4>
+      </div>
+      <div style="
+        font-size: 14px;
+        line-height: 1.7;
+        color: #78350F;
+      ">
+        ${escapeHtml(checklistPart).replace(/\n/g, '<br>')}
+      </div>
+    `;
+
+    summaryEl.appendChild(warningBox);
+    console.log("=== renderChecklistWarning 완료 ===\n");
+  }
+
+  // ============================================
+  // 교차검증 결과 렌더링
+  // ============================================
+
+  function renderCrossCheckResult(result) {
+    console.log("=== renderCrossCheckResult 호출됨 ===");
+    console.log("cross_check_result:", result);
+
+    const contentEl = document.getElementById('cross-check-result-content');
+    if (!contentEl) {
+      console.warn("cross-check-result-content 요소를 찾을 수 없습니다.");
+      return;
+    }
+
+    // 결과가 없으면 안내 메시지 표시
+    if (!result || result.trim() === "") {
+      contentEl.innerHTML = `
+        <div style="padding: 20px; text-align: center; color: #6B7280;">
+          <p>교차검증 결과가 없습니다.</p>
+        </div>
+      `;
+      return;
+    }
+
+    // 결과를 줄바꿈 처리하여 표시
+    const formattedResult = escapeHtml(result).replace(/\n/g, '<br>');
+    contentEl.innerHTML = `
+      <div style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+        ${formattedResult}
+      </div>
+    `;
+
+    console.log("=== renderCrossCheckResult 완료 ===\n");
   }
 
   // ============================================
@@ -840,24 +1197,6 @@
     }
 
     return sections;
-  }
-
-  function renderContractOcrData(ocrData) {
-    console.log('계약서 OCR 데이터:', ocrData);
-
-    const contractSection = document.getElementById('contract-field-group');
-    if (contractSection && ocrData.full_text) {
-      contractSection.innerHTML = `
-        <div class="ocr-field">
-          <div class="ocr-field-head">
-            <span class="ocr-field-label">계약서 전체 텍스트</span>
-          </div>
-          <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
-            ${escapeHtml(ocrData.full_text)}
-          </div>
-        </div>
-      `;
-    }
   }
 
   // ============================================
@@ -1358,18 +1697,32 @@
   }
 
   function renderContractAnalysis(data) {
-    // 계약서 요약
-    const summaryEl = document.getElementById('contract-summary-content');
-    if (summaryEl && data.contract_summary) {
-      // 줄바꿈 문자를 <br>로 변환하여 표시
-      const formattedSummary = escapeHtml(data.contract_summary).replace(/\n/g, '<br>');
-      summaryEl.innerHTML = '<p style="line-height: 1.8;">' + formattedSummary + '</p>';
+    console.log("=== renderContractAnalysis 호출됨 ===");
+    console.log("data:", data);
+    console.log("clause_risks:", data.clause_risks);
+    console.log("cross_check_result:", data.cross_check_result);
+    console.log("contract_details:", data.contract_details);
+
+    // 계약서 핵심 정보 (표 형식)
+    if (data.contract_details) {
+      renderContractDetailsTable(data.contract_details, data.clause_risks);
+    }
+
+    // 계약 전 확인사항 (경고 박스)
+    if (data.contract_summary) {
+      renderChecklistWarning(data.contract_summary);
     }
 
     // 필수 기재사항
     if (data.missing_fields) {
       renderMissingFields(data.missing_fields);
     }
+
+    // 특약사항 검토 (위험 조항만 표시)
+    renderClauseRisks(data.clause_risks);
+
+    // 교차검증 결과
+    renderCrossCheckResult(data.cross_check_result);
   }
 
   // ============================================
@@ -1523,17 +1876,6 @@ const REGISTRY_FIELD_DEFS = [
   { id: "reg_mortgagee_name", label: "근저당권자명", source: "을구 OCR", inputType: "text", trigger: "은행명 축약 표기" },
   { id: "reg_jeonse_right", label: "전세권/임차권 설정 여부", source: "을구 OCR", inputType: "toggle-priority", trigger: "설정일자 순서 오인식" },
   { id: "reg_issue_date", label: "등기부 발급일자", source: "헤더 OCR", inputType: "date", trigger: "열람일 vs 발급일 혼동" },
-];
-
-// 표준계약서 자동인식 항목
-const CONTRACT_FIELD_DEFS = [
-  { id: "ct_landlord", label: "임대인 성명/주민번호/주소", source: "계약서 상단 OCR", inputType: "text-multi", subLabels: ["성명", "주민번호", "주소"], trigger: "자필 서명란 근접 텍스트 오인식" },
-  { id: "ct_tenant", label: "임차인 성명/주민번호", source: "계약서 상단 OCR", inputType: "text-multi", subLabels: ["성명", "주민번호"], trigger: "동일" },
-  { id: "ct_deposit", label: "보증금", source: "본문 OCR", inputType: "number-unit", unit: "원", trigger: "금액 오인식 최다 발생 지점" },
-  { id: "ct_rent", label: "월세/차임", source: "본문 OCR", inputType: "number-unit", unit: "원", trigger: "동일" },
-  { id: "ct_period", label: "계약기간(시작/종료)", source: "본문 OCR", inputType: "date-range", trigger: "연도 2자리 표기 등" },
-  { id: "ct_balance_date", label: "잔금 지급일", source: "본문 OCR", inputType: "date", trigger: "표 형태 셀 인식 오류" },
-  { id: "ct_special_terms", label: "특약사항 전문", source: "본문 OCR", inputType: "multiline-with-image", trigger: "줄바꿈·표 구조 깨짐 최다 발생" }
 ];
 
 // 교차검증 항목
@@ -1698,10 +2040,6 @@ window.renderRegistryFields = function renderRegistryFields(registryData) {
   renderFieldGroup("registry-field-group", REGISTRY_FIELD_DEFS, registryData);
 };
 
-window.renderContractFields = function renderContractFields(contractData) {
-  renderFieldGroup("contract-field-group", CONTRACT_FIELD_DEFS, contractData);
-};
-
 window.renderCrossCheckFields = function renderCrossCheckFields(valuesById) {
   const container = document.getElementById("cross-check-field-group");
   if (!container) return;
@@ -1753,15 +2091,6 @@ document.addEventListener("DOMContentLoaded", () => {
       reg_mortgage_max_amount: { text: "120000000", confidence: 0.6 },
       reg_mortgagee_name: { text: "국민은행", confidence: 0.91 },
       reg_issue_date: { text: "2026-07-01", confidence: 0.99 },
-    });
-  }
-  if (typeof window.renderContractFields === "function") {
-    window.renderContractFields({
-      ct_deposit: { text: "300000000", confidence: 0.7 },
-      ct_rent: { text: "0", confidence: 0.95 },
-      ct_period: { start: "2026-08-01", end: "2028-07-31" },
-      ct_balance_date: { text: "2026-07-31", confidence: 0.85 },
-      ct_special_terms: { text: "임차인은 원상복구 의무를 지며...", confidence: 0.55 }
     });
   }
   if (typeof window.renderCrossCheckFields === "function") {

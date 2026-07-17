@@ -168,6 +168,25 @@
                   </div>
                 </div>
 
+                <!-- 압류 경고 카드 (압류 발견 시에만 표시) -->
+                <div id="seizure-alert-card" class="seizure-alert-card hidden">
+                  <div class="seizure-alert-icon">🚨</div>
+                  <h3 class="seizure-alert-title">압류 기록이 확인되었습니다</h3>
+                  <div class="seizure-alert-body">
+                    <p>이 부동산에는 압류 기록이 확인되었습니다.</p>
+                    <p>압류가 있는 경우에는 재산 처분이나 권리관계에 문제가 있을 수 있으며,<br>
+                    보증금 반환 과정에서 위험이 발생할 수 있습니다.</p>
+                    <p>계약을 진행하기 전에 반드시 중개사와 집주인에게 압류 사유와 현재 해제 여부를 확인하세요.</p>
+                  </div>
+                  <div class="seizure-alert-footer">
+                    <p>⚠️ 압류가 있다고 계약이 반드시 불가능한 것은 아니지만,<br>
+                    일반적인 전세 계약에서는 높은 위험 신호로 판단됩니다.</p>
+                  </div>
+                  <button type="button" class="btn btn-secondary seizure-glossary-btn" onclick="openGlossaryModal('압류')">
+                    압류란 무엇인가요?
+                  </button>
+                </div>
+
                 <!-- 등기부등본 OCR 결과 (Accordion) -->
                 <div class="card">
                   <h3 class="card-title" style="font-size: 20px; font-weight: 700;">등기부등본 인식 결과</h3>
@@ -271,10 +290,8 @@
               <!-- Step 4: 계약서 검토 -->
               <section id="step-4-panel" class="wizard-step-container hidden" data-wizard-step="4">
 
-                <div class="card">
-                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">계약서 요약</h3>
-                  <div id="contract-summary-content"></div>
-                </div>
+                <!-- 계약서 요약은 JS에서 렌더링 -->
+                <div id="contract-summary-content"></div>
 
                 <div class="card">
                   <h3 class="card-title" style="font-size: 20px; font-weight: 700;">필수 기재사항 확인</h3>
@@ -285,17 +302,14 @@
                   </ul>
                 </div>
 
-                <div class="card">
+                <div class="card" id="special-terms-panel">
                   <h3 class="card-title" style="font-size: 20px; font-weight: 700;">특약사항 검토</h3>
                   <div id="special-terms-accordion" class="accordion-container"></div>
                 </div>
 
-                <div class="card">
-                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">계약서 인식 결과 (확인·수정 가능)</h3>
-                  <p class="field-group-hint">
-                    특히 금액·날짜·특약사항은 인식 오류가 잦습니다. 원문 이미지를 함께 확인해주세요.
-                  </p>
-                  <div id="contract-field-group" class="ocr-field-group"></div>
+                <div class="card" id="cross-check-panel">
+                  <h3 class="card-title" style="font-size: 20px; font-weight: 700;">소유자·임대인 교차검증</h3>
+                  <div id="cross-check-result-content"></div>
                 </div>
 
                 <div class="wizard-actions">
@@ -493,6 +507,6 @@
     </div>
   </div>
 
-  <script src="static/script.js"></script>
+  <script src="static/script.js?v=3"></script>
 </body>
 </html>

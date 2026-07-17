@@ -33,6 +33,7 @@ class ContractState(TypedDict):
     contract_date: str  # 계약 체결일 (YYYY-MM-DD)
     balance_date: str  # 잔금 지급일 (YYYY-MM-DD)
     move_in_date: str  # 입주일 (YYYY-MM-DD)
+    brokerage_fee: str  # 중개보수 (숫자만, 예: "920000")
     contract_summary: str  # 계약서 요약문
 
     # 입력 데이터
@@ -101,6 +102,7 @@ def reset_state() -> ContractState:
         contract_date="",
         balance_date="",
         move_in_date="",
+        brokerage_fee="",
         contract_summary="",
         market_price=0.0,
         senior_claim_amount=0.0,

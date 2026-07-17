@@ -6,6 +6,7 @@
 
 import json
 import re
+from datetime import datetime
 from typing import Optional
 
 from langchain_openai import ChatOpenAI
@@ -402,15 +403,89 @@ def summarize_contract(state: ContractState) -> ContractState:
     """
     raw_text = state.get("raw_text", "")
 
+    # ========== 정규식으로 핵심 정보 선추출 (LLM 보조용) ==========
+
+    # 1. 임대인/임차인 추출: "임대인( 이서준 )과 임차인(박서연)" 패턴
+    landlord_tenant_pattern = r"임대인\s*\(\s*([^\)]+)\s*\)\s*과\s*임차인\s*\(\s*([^\)]+)\s*\)"
+    landlord_tenant_match = re.search(landlord_tenant_pattern, raw_text)
+
+    extracted_landlord = ""
+    extracted_tenant = ""
+    if landlord_tenant_match:
+        extracted_landlord = landlord_tenant_match.group(1).strip()
+        extracted_tenant = landlord_tenant_match.group(2).strip()
+        print(f"[DEBUG] 정규식 추출 - 임대인: {extracted_landlord}, 임차인: {extracted_tenant}")
+
+    # 2. 계약기간 추출: "제2조(임대차기간)" 조항에서 날짜 범위 추출
+    # 패턴: "2026년 9월 15일" ~ "2028년 9월 14일"
+    period_pattern = r"제2조.*?(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일.*?(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일"
+    period_match = re.search(period_pattern, raw_text, re.DOTALL)
+
+    extracted_period = ""
+    if period_match:
+        start_year, start_month, start_day = period_match.group(1), period_match.group(2).zfill(2), period_match.group(3).zfill(2)
+        end_year, end_month, end_day = period_match.group(4), period_match.group(5).zfill(2), period_match.group(6).zfill(2)
+
+        # 기간 계산 (년 단위)
+        start_date = datetime(int(start_year), int(start_month), int(start_day))
+        end_date = datetime(int(end_year), int(end_month), int(end_day))
+        years = (end_date - start_date).days / 365.25
+
+        extracted_period = f"{start_year}.{start_month}.{start_day} ~ {end_year}.{end_month}.{end_day} (약 {int(round(years))}년)"
+        print(f"[DEBUG] 정규식 추출 - 계약기간: {extracted_period}")
+
+    # 3. 잔금 지급일 추출: "금 OOO원은 YYYY년 MM월 DD일에 지불한다"
+    balance_date_pattern = r"금\s*[0-9,]+\s*원.*?(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일.*?지불"
+    balance_match = re.search(balance_date_pattern, raw_text)
+
+    extracted_balance_date = ""
+    if balance_match:
+        b_year, b_month, b_day = balance_match.group(1), balance_match.group(2).zfill(2), balance_match.group(3).zfill(2)
+        extracted_balance_date = f"{b_year}.{b_month}.{b_day}"
+        print(f"[DEBUG] 정규식 추출 - 잔금 지급일: {extracted_balance_date}")
+
+    # 4. 중개보수 추출: "중개보수는 ... 금 920,000원"
+    brokerage_patterns = [
+        r"중개보수.*?금\s*([0-9,]+)\s*원",  # 패턴 1: "금 920,000원"
+        r"중개보수.*?(\d{1,3}(?:,\d{3})*)\s*원",  # 패턴 2: 숫자+원
+    ]
+
+    extracted_brokerage_fee = ""
+    for pattern in brokerage_patterns:
+        brokerage_match = re.search(pattern, raw_text)
+        if brokerage_match:
+            extracted_brokerage_fee = brokerage_match.group(1).replace(",", "")
+            print(f"[DEBUG] 정규식 추출 - 중개보수: {extracted_brokerage_fee}원")
+            break
+
+    # ========== LLM 프롬프트 (정규식 결과를 힌트로 제공) ==========
+
+    regex_hints = ""
+    if extracted_landlord or extracted_tenant:
+        regex_hints += f"\n[자동 추출된 정보]\n- 임대인: {extracted_landlord}\n- 임차인: {extracted_tenant}\n"
+    if extracted_period:
+        regex_hints += f"- 계약기간: {extracted_period}\n"
+    if extracted_balance_date:
+        regex_hints += f"- 잔금 지급일: {extracted_balance_date}\n"
+    if extracted_brokerage_fee:
+        regex_hints += f"- 중개보수: {extracted_brokerage_fee}원\n"
+
     prompt = f"""당신은 사회초년생을 위한 임대차 계약 가이드입니다.
 
 아래 계약서 텍스트를 읽고 계약의 핵심 내용을 처음 집을 구하는 사람도 이해할 수 있도록 정리해주세요.
-
+{regex_hints}
 반드시 아래 정보를 추출하세요.
 - 계약 유형 (전세/월세)
 - 보증금
 - 월세
-- 계약기간
+- 임대인: 계약서 상단 "임대인( XXX )" 부분에서 추출 (위 자동 추출 정보 활용)
+- 임차인: 계약서 상단 "임차인( XXX )" 부분에서 추출 (위 자동 추출 정보 활용)
+- 계약기간: "YYYY.MM.DD ~ YYYY.MM.DD (약 N년)" 형식 (위 자동 추출 정보가 있다면 그대로 사용)
+  예: "2026.09.15 ~ 2028.09.14 (약 2년)"
+- 잔금 지급일: "YYYY.MM.DD" 형식 (위 자동 추출 정보가 있다면 그대로 사용)
+  예: "2026.09.15"
+- 중개보수: 계약서의 "제12조(중개보수 등)" 조항에서 금액만 추출 (위 자동 추출 정보가 있다면 그대로 사용)
+  예: "920000" (숫자만, 콤마 제거)
 
 추출이 어려운 항목은 "확인 어려움"으로 작성하세요.
 
@@ -418,7 +493,7 @@ def summarize_contract(state: ContractState) -> ContractState:
 
 1. 한 줄 요약
 예시:
-"이 계약서는 보증금 2억 3천만원, 계약기간 2년의 전세 계약이에요."
+"이 계약서는 보증금 2억 3천만원, 계약기간 2026.09.15 ~ 2028.09.14 (약 2년)의 전세 계약이에요."
 
 2. 쉬운 설명
 - 전세인지 월세인지 쉽게 설명
@@ -440,8 +515,12 @@ def summarize_contract(state: ContractState) -> ContractState:
   "contract_type": "전세" 또는 "월세" 또는 "확인 어려움",
   "deposit": "보증금 (예: 2억 3천만원)" 또는 "확인 어려움",
   "monthly_rent": "월세 (예: 50만원)" 또는 "해당없음" 또는 "확인 어려움",
-  "period": "계약기간 (예: 2년)" 또는 "확인 어려움",
-  "summary": "한 줄 요약 (예: 이 계약서는 보증금 2억 3천만원, 계약기간 2년의 전세 계약이에요.)",
+  "landlord": "임대인 이름 (예: 이서준)" 또는 "확인 어려움",
+  "tenant": "임차인 이름 (예: 박서연)" 또는 "확인 어려움",
+  "period": "계약기간 (예: 2026.09.15 ~ 2028.09.14 (약 2년))" 또는 "확인 어려움",
+  "balance_date": "잔금 지급일 (예: 2026.09.15)" 또는 "확인 어려움",
+  "brokerage_fee": "중개보수 (예: 920000)" 또는 "확인 어려움",
+  "summary": "한 줄 요약 (예: 이 계약서는 보증금 2억 3천만원, 계약기간 2026.09.15 ~ 2028.09.14 (약 2년)의 전세 계약이에요.)",
   "easy_explanation": "쉬운 설명 (2-3문장)",
   "checklist": ["확인사항1", "확인사항2", "확인사항3"]
 }}
@@ -452,6 +531,40 @@ def summarize_contract(state: ContractState) -> ContractState:
     response_text = _invoke_llm(prompt)
     parsed = _extract_json(response_text) or {}
 
+    # ========== LLM 결과에 정규식 추출값을 폴백으로 적용 ==========
+
+    # LLM이 추출하지 못한 경우 정규식 결과 사용
+    if not parsed.get("period") or parsed.get("period") == "확인 어려움":
+        if extracted_period:
+            parsed["period"] = extracted_period
+            print(f"[DEBUG] LLM 실패 → 정규식 결과 사용: period = {extracted_period}")
+
+    if not parsed.get("balance_date") or parsed.get("balance_date") == "확인 어려움":
+        if extracted_balance_date:
+            parsed["balance_date"] = extracted_balance_date
+            print(f"[DEBUG] LLM 실패 → 정규식 결과 사용: balance_date = {extracted_balance_date}")
+
+    if not parsed.get("landlord") or parsed.get("landlord") == "확인 어려움":
+        if extracted_landlord:
+            parsed["landlord"] = extracted_landlord
+            print(f"[DEBUG] LLM 실패 → 정규식 결과 사용: landlord = {extracted_landlord}")
+
+    if not parsed.get("tenant") or parsed.get("tenant") == "확인 어려움":
+        if extracted_tenant:
+            parsed["tenant"] = extracted_tenant
+            print(f"[DEBUG] LLM 실패 → 정규식 결과 사용: tenant = {extracted_tenant}")
+
+    if not parsed.get("brokerage_fee") or parsed.get("brokerage_fee") == "확인 어려움":
+        if extracted_brokerage_fee:
+            parsed["brokerage_fee"] = extracted_brokerage_fee
+            print(f"[DEBUG] LLM 실패 → 정규식 결과 사용: brokerage_fee = {extracted_brokerage_fee}")
+
+    # ========== State에 임대인/임차인/중개보수 저장 ==========
+    state["landlord_name"] = parsed.get("landlord", "")
+    # tenant_name은 교차검증 대상이 아니지만 참고용으로 저장
+    state["tenant_name"] = parsed.get("tenant", "")
+    state["brokerage_fee"] = parsed.get("brokerage_fee", "")
+
     # 요약문 생성 (새 형식 우선, 없으면 기존 방식으로 폴백)
     if "summary" in parsed and parsed["summary"]:
         summary = parsed["summary"]
@@ -460,6 +573,7 @@ def summarize_contract(state: ContractState) -> ContractState:
         deposit = parsed.get("deposit", "확인 어려움")
         monthly_rent = parsed.get("monthly_rent", "확인 어려움")
         period = parsed.get("period", "확인 어려움")
+        balance_date = parsed.get("balance_date", "확인 어려움")
         contract_type = parsed.get("contract_type", "확인 어려움")
 
         parts = []
@@ -469,6 +583,8 @@ def summarize_contract(state: ContractState) -> ContractState:
             parts.append(f"월세 {monthly_rent}")
         if period != "확인 어려움":
             parts.append(f"계약기간 {period}")
+        if balance_date != "확인 어려움":
+            parts.append(f"잔금 지급일 {balance_date}")
 
         type_phrase = f"{contract_type} 계약" if contract_type != "확인 어려움" else "계약"
 
@@ -501,33 +617,74 @@ def compare_clauses(state: ContractState) -> ContractState:
     계약서 특약란을 표준계약서 조항과 비교해 위험 조항을 찾아낸다.
     특약란이 비어있으면 빈 배열을 반환한다 (프론트엔드에서 "특약 없음" 표시).
     """
+    # contract_text 우선 사용, 없으면 raw_text 사용
+    contract_text = state.get("contract_text", "")
     raw_text = state.get("raw_text", "")
+    text_to_search = contract_text if contract_text else raw_text
 
-    # 특약란 추출 (간단한 구간 탐색, 못 찾으면 전체 텍스트에서 LLM이 판단)
-    special_clause_match = re.search(r"특약(?:사항)?[:：]?\s*([\s\S]{0,1000})", raw_text)
-    special_clause_text = special_clause_match.group(1).strip() if special_clause_match else ""
+    print("\n" + "=" * 80)
+    print("[compare_clauses] 특약사항 검토 시작")
+    print("=" * 80)
+    print(f"검색 대상 텍스트 길이: {len(text_to_search)}자")
 
-    if not special_clause_text:
-        # 특약이 없으면 빈 배열 반환 -> 프론트엔드에서 "특약사항 없음" 메시지 표시
+    # 특약란 추출 (여러 패턴 시도)
+    special_clause_patterns = [
+        r"특약(?:사항)?[:：\s]*]([\s\S]{10,2000})",  # "] ·" 패턴 (사용자 로그 기준)
+        r"특약(?:사항)?[:：\s]+([\s\S]{10,2000})",   # 일반 패턴
+        r"【특약사항】([\s\S]{10,2000})",             # 【】 괄호 패턴
+    ]
+
+    special_clause_text = ""
+    for i, pattern in enumerate(special_clause_patterns, 1):
+        print(f"\n패턴 {i} 시도: {pattern[:50]}...")
+        match = re.search(pattern, text_to_search)
+        if match:
+            special_clause_text = match.group(1).strip()
+            print(f"  ✓ 매칭 성공! 추출된 특약 길이: {len(special_clause_text)}자")
+            print(f"  특약 내용 미리보기: {special_clause_text[:200]}...")
+            break
+        else:
+            print(f"  ✗ 매칭 실패")
+
+    if not special_clause_text or len(special_clause_text) < 10:
+        # 특약이 너무 짧거나 없으면 빈 배열 반환
+        print("\n⚠️  특약사항을 찾을 수 없거나 너무 짧습니다.")
+        print("=" * 80 + "\n")
         state["clause_risks"] = []
         return state
 
+    print(f"\n✅ 특약사항 추출 완료: {len(special_clause_text)}자")
+    print(f"추출된 특약: {special_clause_text[:300]}...")
+    print("=" * 80 + "\n")
+
+    print("[INFO] 표준계약서 조항 검색 중...")
     standard_docs = search_relevant_docs(special_clause_text, category="standard")
+    print(f"검색된 표준계약서 조항 길이: {len(standard_docs) if standard_docs else 0}자\n")
 
-    prompt = f"""아래는 실제 계약서의 특약사항과, 참고용 표준계약서 조항이야.
-특약사항 중 표준계약서보다 세입자에게 불리하거나 위험한 조항이 있는지 비교해줘.
+    prompt = f"""당신은 사회초년생을 위한 임대차 계약 가이드입니다.
+아래 실제 계약서의 특약사항을 표준계약서와 비교하여, **임차인(세입자)에게 불리한 조항**만 찾아주세요.
 
-각 위험 조항마다 다음을 포함한 JSON 리스트로 반환해줘 (JSON만):
+[분석 기준]
+1. 임차인에게 일방적으로 불리한 의무나 책임을 부과하는 조항
+2. 원상복구 의무가 과도하게 명시된 경우
+3. 위약금이나 손해배상이 과도한 경우
+4. 임대인의 권리를 과도하게 보호하는 조항
+5. 계약 해지 조건이 임차인에게 불리한 경우
+
+[중요]
+- 단순히 전입신고, 확정일자 등 일반적인 안내 조항은 위험 조항이 아닙니다.
+- "임대인은 저당권 설정하지 않기로 한다"는 **임차인에게 유리한** 조항입니다.
+
+위험 조항이 있으면 다음 형식의 JSON 리스트로 반환하세요:
 [
   {{
     "clause": "위험하다고 판단된 특약 원문",
-    "risk": "위험 수준 설명",
-    "reason": "왜 위험한지 이유",
-    "revision_request": "임대인에게 요청할 수 있는 수정 요청 문구",
-    "penalty": true/false (위약금·손해배상 조항 포함 여부)
+    "reason": "왜 위험한지 이유 (임차인 관점)",
+    "revision_request": "임대인에게 요청할 수 있는 수정 문구"
   }}
 ]
-위험 조항이 없으면 빈 리스트 []를 반환해줘.
+
+위험 조항이 없으면 빈 리스트 []를 반환하세요.
 
 [실제 계약서 특약사항]
 {special_clause_text}
@@ -535,10 +692,27 @@ def compare_clauses(state: ContractState) -> ContractState:
 [참고 표준계약서 조항]
 {standard_docs}
 """
+
+    print("[INFO] LLM 분석 중...")
     response_text = _invoke_llm(prompt)
+    print(f"LLM 응답 길이: {len(response_text)}자")
+    print(f"LLM 응답 미리보기: {response_text[:300]}...\n")
+
     parsed = _extract_json(response_text)
 
-    state["clause_risks"] = parsed if isinstance(parsed, list) else []
+    if parsed is None:
+        print("⚠️  JSON 파싱 실패 - 빈 배열 반환")
+        state["clause_risks"] = []
+    elif isinstance(parsed, list):
+        print(f"✅ 특약 위험 조항 {len(parsed)}개 발견")
+        for i, risk in enumerate(parsed, 1):
+            print(f"  {i}. {risk.get('clause', '')[:80]}...")
+        state["clause_risks"] = parsed
+    else:
+        print(f"⚠️  예상치 못한 응답 타입: {type(parsed)}")
+        state["clause_risks"] = []
+
+    print("=" * 80 + "\n")
     return state
 
 

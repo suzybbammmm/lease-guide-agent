@@ -12,6 +12,7 @@ from agent.nodes import (
     check_required_fields as check_fields,
     summarize_contract,
     compare_clauses as compare_clause,
+    cross_check,
     get_guide as guide,
 )
 
@@ -60,7 +61,7 @@ def build_graph() -> StateGraph:
         │   └─ analyze_risk → END
         │
         ├─ Phase 2 (계약서검토중)
-        │   └─ check_fields → summarize_contract → compare_clauses → END
+        │   └─ check_fields → summarize_contract → compare_clauses → cross_check → END
         │
         ├─ Phase 3 (체크리스트진행중)
         │   └─ get_guide → END
@@ -86,6 +87,7 @@ def build_graph() -> StateGraph:
     workflow.add_node("check_fields", check_fields)
     workflow.add_node("summarize", summarize_contract)
     workflow.add_node("compare_clause", compare_clause)
+    workflow.add_node("cross_check", cross_check)
 
     # Phase 3 노드
     workflow.add_node("guide", guide)
@@ -135,10 +137,11 @@ def build_graph() -> StateGraph:
     # 7. Phase 1: analyze → END
     workflow.add_edge("analyze", END)
 
-    # 8. Phase 2: check_fields → summarize → compare_clause → END
+    # 8. Phase 2: check_fields → summarize → compare_clause → cross_check → END
     workflow.add_edge("check_fields", "summarize")
     workflow.add_edge("summarize", "compare_clause")
-    workflow.add_edge("compare_clause", END)
+    workflow.add_edge("compare_clause", "cross_check")
+    workflow.add_edge("cross_check", END)
 
     # 9. Phase 3: guide → END
     workflow.add_edge("guide", END)
