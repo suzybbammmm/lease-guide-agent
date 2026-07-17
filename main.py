@@ -26,7 +26,8 @@ from agent.graph import graph  # Day 2, A: 그래프 임포트 활성화
 from ocr.extractor import extract_text_from_pdf
 from rag.retriever import search_glossary  # B 구현 완료로 활성화 (F-2)
 from schedule.deadlines import calculate_deadlines, format_deadline_message  # Day 3, A: 기한 계산 임포트
-from building.report import get_building_violation_status, get_recent_transaction_price  # Day 2, A: 건물 리포트 연동
+from building.report import get_building_violation_status  # Day 2, A: 건물 리포트 연동
+from building.market_service import fetch_recent_market_price  # Day 2, A: 실거래가 조회 (B가 report.py에서 분리)
 
 # FastAPI 앱 초기화
 app = FastAPI(title="Lease Guide Agent", version="1.0.0")
@@ -585,31 +586,44 @@ async def analyze_contract(
             print(f"✓ registry_data 구성 완료: {registry_data}")
 
             # 2. 건물 리포트 조회 (위반건축물 여부)
+            # get_building_violation_status()는 조회 실패 시에도 예외를 던지지 않고
+            # is_violation_building=None으로 반환하므로, 그 경우에는 building_data
+            # 자체를 None으로 저장해 프론트가 "확인할 수 없습니다"로 표시하게 한다.
             print(f"\n[건물 리포트 조회] 주소: {extracted_address}")
             try:
                 violation_result = get_building_violation_status(extracted_address)
-                building_data = {
-                    "is_violation_building": violation_result["status"] == "위반건축물",
-                    "usage_type": violation_result["status"],
-                    "detail": violation_result.get("detail", "")
-                }
-                state["building_data"] = building_data
-                print(f"✓ building_data 저장 완료: {building_data}")
+                if violation_result["is_violation_building"] is None:
+                    state["building_data"] = None
+                    print(f"⚠️  건물 리포트 조회 실패: {violation_result.get('detail', '')}")
+                else:
+                    building_data = {
+                        "is_violation_building": violation_result["is_violation_building"],
+                        "usage_type": violation_result["usage_type"],
+                        "detail": violation_result.get("detail", "")
+                    }
+                    state["building_data"] = building_data
+                    print(f"✓ building_data 저장 완료: {building_data}")
             except Exception as e:
                 print(f"⚠️  건물 리포트 조회 실패: {e}")
                 state["building_data"] = None
 
-            # 3. 실거래가 조회
+            # 3. 실거래가 조회 (fetch_recent_market_price는 실패 시 None 반환)
             print(f"\n[실거래가 조회] 주소: {extracted_address}")
             try:
-                trade_result = get_recent_transaction_price(extracted_address)
-                market_data = {
-                    "market_price": trade_result.get("recent_price"),  # 만원 단위
-                    "transaction_date": None,  # TradePriceResult에는 날짜 정보가 없으므로 None
-                    "detail": trade_result.get("detail", "")
-                }
-                state["market_data"] = market_data
-                print(f"✓ market_data 저장 완료: {market_data}")
+                trade_result = fetch_recent_market_price(extracted_address)
+                if trade_result is None:
+                    state["market_data"] = None
+                    print("⚠️  실거래가 조회 실패: 최근 매매 실거래가를 조회할 수 없습니다")
+                else:
+                    market_price = trade_result["market_price"]
+                    transaction_date = trade_result["transaction_date"]
+                    market_data = {
+                        "market_price": market_price,  # 만원 단위
+                        "transaction_date": transaction_date,  # YYYYMM
+                        "detail": f"{market_price:,.0f}만원 ({transaction_date[:4]}년 {transaction_date[4:6]}월 거래)"
+                    }
+                    state["market_data"] = market_data
+                    print(f"✓ market_data 저장 완료: {market_data}")
             except Exception as e:
                 print(f"⚠️  실거래가 조회 실패: {e}")
                 state["market_data"] = None
@@ -943,12 +957,11 @@ async def perform_final_analysis():
         deposit_amount=deposit_amount,
         market_price=market_price,
     )
-    # 위험비율 = (보증금+채권최고액)÷시세 — calculate_risk_ratio(max_claim_amount, market_price,
-    # senior_claim_amount)를 그대로 재사용하되 senior_claim_amount 자리에 보증금을 전달한다.
+    # 위험비율 = (보증금+채권최고액)÷시세
     risk_ratio = calculate_risk_ratio(
+        deposit_amount=deposit_amount,
         max_claim_amount=max_claim_amount,
         market_price=market_price,
-        senior_claim_amount=deposit_amount,
     )
 
     risk_analysis = {
