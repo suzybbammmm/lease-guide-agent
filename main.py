@@ -18,7 +18,8 @@ load_dotenv()
 from agent.state import ContractState, reset_state, update_stage  # Day 3, A: update_stage 활성화
 from agent.nodes import (
     detect_stage_transition, cross_check, summarize_registry_ocr,
-    calculate_risk_ratio, estimate_guarantee_insurance, generate_final_opinion  # Day 2, A: 최종분석 함수들
+    calculate_risk_ratio, calculate_jeonse_ratio, classify_ratio_level,
+    estimate_guarantee_insurance, generate_final_opinion  # Day 2, A: 최종분석 함수들
 )
 from agent.qa_node import answer_question  # B 구현 완료로 활성화 (F-1/F-7 자동 라우팅)
 from agent.graph import graph  # Day 2, A: 그래프 임포트 활성화
@@ -74,6 +75,7 @@ class AnalyzeResponse(BaseModel):
     clause_risks: list = []  # 특약 위험도 분석 결과 (F-5)
     cross_check_result: str = ""  # 교차검증 결과 (F-6)
     contract_details: Optional[dict] = None  # 계약서 핵심 정보 (표 형식 UI용)
+    registry_data: Optional[dict] = None  # 등기부등본 핵심 정보 (주소·채권최고액·압류·소유자, Day2)
     building_data: Optional[dict] = None  # 건물 리포트 (위반건축물 여부, Day2)
     market_data: Optional[dict] = None  # 실거래가 정보 (최근 실거래가, Day2)
 
@@ -160,7 +162,7 @@ def _collect_low_confidence_fields(ocr_result: dict) -> list:
 async def analyze_contract(
     registry_file: Optional[UploadFile] = File(None),
     contract_file: Optional[UploadFile] = File(None),
-    market_price: float = Form(...),
+    market_price: float = Form(0.0),
     senior_claim_amount: float = Form(0.0)
 ):
     """
@@ -654,6 +656,25 @@ async def analyze_contract(
                 contract_details["balance_date"] = balance_match.group(1)
                 print(f"[DEBUG] main.py - contract_details 업데이트: balance_date = {balance_match.group(1)}")
 
+        # ========== Day2: contract_data 구성 (전세가율·위험비율 계산용 보증금 재사용) ==========
+        if contract_file is not None and contract_details:
+            deposit_amount = None
+            deposit_raw = (contract_details.get("deposit") or "").replace(",", "")
+            if deposit_raw.isdigit():
+                deposit_amount = float(deposit_raw) / 10000  # 원 → 만원 (market_price·max_claim_amount와 단위 통일)
+
+            period_start = contract_details.get("period_start")
+            period_end = contract_details.get("period_end")
+            contract_period = f"{period_start} ~ {period_end}" if period_start and period_end else period_end
+
+            state["contract_data"] = {
+                "deposit_amount": deposit_amount,
+                "contract_period": contract_period,
+                "landlord_name": contract_details.get("landlord_name"),
+                "landlord_rrn_prefix": None,  # 주민등록번호 앞자리 추출 로직 미구현
+            }
+            print(f"[완료] contract_data 구성: {state['contract_data']}")
+
         return AnalyzeResponse(
             risk_level=result.get("risk_level", ""),
             risk_items=result.get("risk_items", []),
@@ -670,6 +691,7 @@ async def analyze_contract(
             clause_risks=result.get("clause_risks", []),
             cross_check_result=result.get("cross_check_result", ""),
             contract_details=contract_details,
+            registry_data=state.get("registry_data"),  # Day2: 등기부등본 핵심 정보 (주소 등)
             building_data=state.get("building_data"),  # Day2: 건물 리포트
             market_data=state.get("market_data")  # Day2: 실거래가 정보
         )
@@ -874,23 +896,27 @@ async def perform_final_analysis():
     계약서 분석과 교차검증이 완료된 후 최종 종합 분석을 수행합니다.
 
     처리 순서:
-    1. 위험도 계산 (market_data는 1단계에서 저장한 값 재사용)
+    1. 전세가율·위험비율 계산 (market_data는 1단계에서 저장한 값을 재조회 없이 재사용)
     2. 보증보험 가입예상 판정
     3. AI 최종 종합의견 생성
 
     Returns:
         {
             "risk_analysis": {
-                "risk_ratio": 75.5,
+                "jeonse_ratio": 46.0,
+                "jeonse_level": "안전",
+                "risk_ratio": 58.0,
+                "risk_level": "주의",
                 "market_price": 50000,
                 "max_claim_amount": 30000,
-                "senior_claim_amount": 5000,
-                "detail": "근저당 비율 상세 설명"
+                "deposit_amount": 23000,
+                "detail": "전세가율·위험비율 상세 설명"
             },
             "insurance_estimate": {
-                "insurance_level": "보통",
-                "reasons": ["항목1", "항목2"],
-                "notice": "보증기관 직접 확인 필요 고지문"
+                "level": "보통",
+                "confirmed": ["확인된 사실1", ...],
+                "needs_check": ["추가 확인이 필요한 사항1", ...],
+                "disclaimer": "보증기관 직접 확인 필요 고지문"
             },
             "final_opinion": "AI 종합의견 3~4문장"
         }
@@ -899,49 +925,60 @@ async def perform_final_analysis():
     """
     global state
 
-    # 1. 위험도 계산 (market_data 재사용)
+    # 1. 전세가율·위험비율 계산 (registry_data/market_data/contract_data 재사용, 재조회 없음)
     registry_data = state.get("registry_data") or {}
     market_data = state.get("market_data") or {}
+    contract_data = state.get("contract_data") or {}
 
-    max_claim_amount = registry_data.get("max_claim_amount", 0.0)
-    senior_claim_amount = state.get("senior_claim_amount", 0.0)
-    market_price = market_data.get("market_price", 0.0)  # 1단계에서 저장한 값 재사용
+    max_claim_amount = registry_data.get("max_claim_amount", 0.0) or 0.0
+    market_price = market_data.get("market_price") or 0.0  # 1단계에서 저장한 값 재사용
+    deposit_amount = contract_data.get("deposit_amount") or 0.0
 
-    print(f"\n[최종 분석] 위험도 계산 시작")
+    print(f"\n[최종 분석] 전세가율·위험비율 계산 시작")
+    print(f"  - deposit_amount: {deposit_amount}만원")
     print(f"  - max_claim_amount: {max_claim_amount}만원")
-    print(f"  - senior_claim_amount: {senior_claim_amount}만원")
     print(f"  - market_price: {market_price}만원 (1단계 저장값 재사용)")
 
+    jeonse_ratio = calculate_jeonse_ratio(
+        deposit_amount=deposit_amount,
+        market_price=market_price,
+    )
+    # 위험비율 = (보증금+채권최고액)÷시세 — calculate_risk_ratio(max_claim_amount, market_price,
+    # senior_claim_amount)를 그대로 재사용하되 senior_claim_amount 자리에 보증금을 전달한다.
     risk_ratio = calculate_risk_ratio(
         max_claim_amount=max_claim_amount,
-        market_price=market_price or 0.0,  # None이면 0.0으로 처리
-        senior_claim_amount=senior_claim_amount
+        market_price=market_price,
+        senior_claim_amount=deposit_amount,
     )
 
     risk_analysis = {
+        "jeonse_ratio": jeonse_ratio,
+        "jeonse_level": classify_ratio_level(jeonse_ratio),
         "risk_ratio": risk_ratio,
+        "risk_level": classify_ratio_level(risk_ratio),
         "market_price": market_price,
         "max_claim_amount": max_claim_amount,
-        "senior_claim_amount": senior_claim_amount,
+        "deposit_amount": deposit_amount,
         "detail": (
-            f"근저당 비율 {risk_ratio:.1f}% = (채권최고액 {max_claim_amount:,.0f}만원 + "
-            f"선순위 {senior_claim_amount:,.0f}만원) ÷ 시세 {market_price:,.0f}만원 × 100"
-            if risk_ratio is not None
-            else "시세 정보가 없어 근저당 비율을 계산할 수 없습니다."
+            f"전세가율 {jeonse_ratio:.1f}% = 보증금 {deposit_amount:,.0f}만원 ÷ 시세 {market_price:,.0f}만원 × 100\n"
+            f"위험비율 {risk_ratio:.1f}% = (보증금 {deposit_amount:,.0f}만원 + 채권최고액 {max_claim_amount:,.0f}만원) "
+            f"÷ 시세 {market_price:,.0f}만원 × 100"
+            if jeonse_ratio is not None and risk_ratio is not None
+            else "실거래가 또는 계약서 보증금 정보가 없어 전세가율·위험비율을 계산할 수 없습니다."
         )
     }
 
-    print(f"  ✓ 위험도 계산 완료: {risk_ratio}%")
+    print(f"  [완료] 전세가율: {jeonse_ratio}%, 위험비율: {risk_ratio}%")
 
     # 2. 보증보험 가입예상
     print(f"\n[최종 분석] 보증보험 가입예상 시작")
     insurance_estimate = estimate_guarantee_insurance(state)
-    print(f"  ✓ 보증보험 가입예상 완료: {insurance_estimate['insurance_level']}")
+    print(f"  [완료] 보증보험 가입예상: {insurance_estimate['level']}")
 
     # 3. AI 최종 종합의견
     print(f"\n[최종 분석] AI 종합의견 생성 시작")
     final_opinion = generate_final_opinion(state)
-    print(f"  ✓ AI 종합의견 생성 완료 ({len(final_opinion)}자)")
+    print(f"  [완료] AI 종합의견 생성 ({len(final_opinion)}자)")
 
     return FinalAnalysisResponse(
         risk_analysis=risk_analysis,

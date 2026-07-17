@@ -252,25 +252,18 @@
 
   async function analyze() {
     const fileInput = $("#file-input-deed");
-    const marketPriceInput = $("#input-market-price");
     const priorAmountInput = $("#input-prior-amount");
 
     const file = fileInput && fileInput.files[0];
-    const marketPrice = marketPriceInput ? marketPriceInput.value.replace(/,/g, '') : "";
 
-    // 필수 입력값 검증: 등기부등본 PDF, 사용자 시세(필수)
+    // 필수 입력값 검증: 등기부등본 PDF
     if (!file) {
       alert("등기부등본 PDF 파일을 선택해 주세요.");
-      return;
-    }
-    if (!marketPrice) {
-      alert("사용자 시세(필수 입력)를 입력해 주세요.");
       return;
     }
 
     const formData = new FormData();
     formData.append("registry_file", file);
-    formData.append("market_price", marketPrice);
     // 선순위 금액은 선택 입력 (미입력 시 0으로 계산 - main.py 기본값과 동일)
     const priorAmount = priorAmountInput && priorAmountInput.value ? priorAmountInput.value.replace(/,/g, '') : "0";
     formData.append("senior_claim_amount", priorAmount);
@@ -305,61 +298,34 @@
   function renderAnalyzeResult(data) {
     console.log("=== renderAnalyzeResult 호출됨 ===");
     console.log("전체 데이터:", data);
-    console.log("risk_level:", data.risk_level);
-    console.log("risk_ratio:", data.risk_ratio);
     console.log("seizure_detected:", data.seizure_detected);
     console.log("clause_risks:", data.clause_risks);
-    console.log("clause_risks 타입:", typeof data.clause_risks);
-    console.log("clause_risks 배열?:", Array.isArray(data.clause_risks));
-    console.log("clause_risks 길이:", data.clause_risks ? data.clause_risks.length : "undefined");
+    console.log("registry_data:", data.registry_data);
+    console.log("building_data:", data.building_data);
+    console.log("market_data:", data.market_data);
 
-    // 1) 압류 감지 여부에 따라 UI 분기
+    // 1) 압류 감지 여부에 따라 압류 경고 카드 표시
+    // (전세가율·위험도 게이지는 계약서 업로드 전에는 계산할 수 없어 이 화면에는 넣지 않는다)
     const seizureAlertCard = document.getElementById('seizure-alert-card');
-    const riskRatioPanel = document.getElementById('risk-ratio-panel');
-
-    if (data.seizure_detected) {
-      // 압류 감지 시: 압류 경고 카드 표시, 위험도 게이지/계산 불가 텍스트 숨김
-      if (seizureAlertCard) {
-        seizureAlertCard.classList.remove('hidden');
-        console.log('압류 감지됨 → 압류 경고 카드 표시');
-      }
-      if (riskRatioPanel) {
-        riskRatioPanel.classList.add('hidden');
-        console.log('압류 감지됨 → 위험도 패널 숨김');
-      }
-    } else {
-      // 압류 없음: 압류 경고 카드 숨김, 일반 위험도 분석 표시
-      if (seizureAlertCard) {
-        seizureAlertCard.classList.add('hidden');
-        console.log('압류 없음 → 압류 경고 카드 숨김');
-      }
-      if (riskRatioPanel) {
-        riskRatioPanel.classList.remove('hidden');
-        console.log('압류 없음 → 위험도 패널 표시');
-      }
-      // 일반 위험도 배지 및 비율 표시
-      renderRiskBadge(data.risk_level);
-      renderRiskRatio(data.risk_ratio, data.seizure_detected);
+    if (seizureAlertCard) {
+      seizureAlertCard.classList.toggle('hidden', !data.seizure_detected);
     }
 
-    // 2) 위험 항목 목록 (risk_items)
-    renderRiskItems(data.risk_items);
-
-    // 3) 계약서 요약 (contract_summary) - 전용 카드로 표시
+    // 2) 계약서 요약 (contract_summary) - 전용 카드로 표시
     if (data.contract_summary) {
       renderContractSummary(data.contract_summary);
     }
 
-    // 4) 필수 기재사항 누락 안내 (missing_fields)
+    // 3) 필수 기재사항 누락 안내 (missing_fields)
     renderMissingFields(data.missing_fields);
 
-    // 5) 저신뢰 OCR 필드는 제거됨 (사용자 요청)
+    // 4) 저신뢰 OCR 필드는 제거됨 (사용자 요청)
     // renderLowConfidenceFields(data.low_confidence_fields);
 
-    // 6) 특약 위험 하이라이트 (F-5) - 백엔드 그래프가 아직 완성 전이라 없을 수 있음
+    // 5) 특약 위험 하이라이트 (F-5) - 백엔드 그래프가 아직 완성 전이라 없을 수 있음
     renderClauseRisks(data.clause_risks);
 
-    // 7) 등기부등본 요약 렌더링 (LLM으로 정리된 내용)
+    // 6) 등기부등본 요약 렌더링 (LLM으로 정리된 내용)
     if (data.registry_summary) {
       renderRegistrySummary(data.registry_summary);
     } else if (data.registry_ocr_data) {
@@ -367,73 +333,47 @@
       renderRegistryOcrData(data.registry_ocr_data);
     }
 
-    // 8) 건물 리포트 카드 + 원형 종합 위험도 게이지 (Phase 1 우측)
-    // data.risk_ratio는 agent/nodes.py의 calculate_risk_ratio() 값을 그대로 사용(실データ).
-    // data.building_report는 building/report.py의 calculate_overall_risk() 등이 완성되면
-    // 백엔드가 채워줄 자리이며, 아직 없으므로 DUMMY_BUILDING_REPORT로 대체한다.
-    renderBuildingReport(Object.assign(
-      {},
-      DUMMY_BUILDING_REPORT,
-      data.building_report,
-      { risk_ratio: data.risk_ratio }
-    ));
+    // 7) 건물 리포트 카드 (주소·건물정보·위반건축물여부·최근 실거래가) - 등기부등본만으로 바로 표시
+    renderBuildingReport(data.registry_data, data.building_data, data.market_data, data.registry_summary);
 
     // 관련 패널들을 보이게 전환
-    ["#required-fields-panel", "#special-terms-panel", "#risk-ratio-panel"].forEach((sel) => {
+    ["#required-fields-panel", "#special-terms-panel"].forEach((sel) => {
       const el = $(sel);
       if (el) el.classList.remove("hidden");
     });
   }
 
-  // building/report.py가 아직 없어 임시로 채워두는 더미 값.
-  // B가 calculate_overall_risk() 등을 완성해 /analyze 응답에
-  // building_report: { overall_risk, insurance_availability, building_info, registry_risk_summary }
-  // 형태로 실어 보내면, 위 renderAnalyzeResult()의 Object.assign이 이 더미값을 실제값으로 자동 덮어쓴다.
-  // (risk_ratio만 이미 실제 calculate_risk_ratio() 값을 쓰고 있음)
-  const DUMMY_BUILDING_REPORT = {
-    overall_risk: "주의", // calculate_overall_risk() 반환값: "안전" | "주의" | "위험"
-    insurance_availability: "가입 가능",
-    building_info: "위반 건축물 아님 · 최근 실거래가 4.8억",
-    registry_risk_summary: "근저당 1건 · 채권최고액 2.4억",
-  };
+  // registry_data: { address, max_claim_amount, seizure_detected, owner_name }
+  // building_data: { is_violation_building, usage_type, detail } | null (조회 실패 시)
+  // market_data: { market_price, transaction_date, detail } | null (조회 실패 시)
+  // main.py의 /analyze가 building/report.py의 get_building_violation_status·get_recent_transaction_price
+  // 결과를 그대로 실어 보낸다. registry_summary.title_summary는 등기부등본 OCR 요약에서 이미
+  // 뽑아낸 건물 유형·전용면적 문장을 그대로 재사용한다 (building_data에는 이 정보가 없음).
+  function renderBuildingReport(registryData, buildingData, marketData, registrySummary) {
+    registryData = registryData || {};
 
-  // overall_risk("안전"/"주의"/"위험")와 risk_ratio(근저당비율 숫자)를 받아
-  // 원형 위험도 게이지(#phase1-risk-gauge)와 건물 리포트 2x2 카드를 채웁니다.
-  function renderBuildingReport(report) {
-    report = report || {};
-    const overallRisk = String(report.overall_risk || "").trim();
+    setBuildingReportItem("#report-address-value", registryData.address);
+    setBuildingReportItem("#report-building-value", registrySummary && registrySummary.title_summary);
 
-    const gauge = $("#phase1-risk-gauge");
-    const gaugeValue = $("#phase1-risk-gauge-value");
-    const gaugeNote = $("#phase1-risk-gauge-note");
-
-    if (gauge && gaugeValue) {
-      gauge.classList.remove("risk-safe", "risk-caution", "risk-danger");
-
-      // "안전"→--risk-safe, "주의"→--risk-caution, "위험"→--risk-danger
-      if (overallRisk === "안전") gauge.classList.add("risk-safe");
-      else if (overallRisk === "주의") gauge.classList.add("risk-caution");
-      else if (overallRisk === "위험") gauge.classList.add("risk-danger");
-
-      gaugeValue.textContent = overallRisk || "분석 대기";
+    let violationText = "분석 후 표시됩니다";
+    if (buildingData) {
+      violationText = buildingData.is_violation_building
+        ? "⚠ 위반건축물로 등재됨"
+        : "✅ 위반건축물 아님";
+    } else if (registryData.address) {
+      // 주소는 확인됐지만 건축HUB 조회에 실패한 경우 (building_data === null)
+      violationText = "위반건축물 여부를 확인할 수 없습니다";
     }
+    setBuildingReportItem("#report-violation-value", violationText);
 
-    if (gaugeNote) {
-      const noteByRisk = {
-        "안전": "특별한 위험 요소가 발견되지 않았어요.",
-        "주의": "일부 위험 요소가 있어 보증보험 가입 등을 함께 확인하는 걸 권장해요.",
-        "위험": "위험 요소가 확인되어 계약 전 반드시 확인이 필요해요.",
-      };
-      gaugeNote.textContent = noteByRisk[overallRisk] || "등기부등본을 업로드하면 AI가 종합 위험도를 판단해드려요.";
+    let priceText = "분석 후 표시됩니다";
+    if (marketData && marketData.detail) {
+      priceText = marketData.detail;
+    } else if (registryData.address) {
+      // 주소는 확인됐지만 국토부 실거래가 API 조회에 실패한 경우 (market_data === null)
+      priceText = "최근 매매 실거래가를 조회할 수 없습니다";
     }
-
-    const ratio = Number(report.risk_ratio);
-    const priceRatioText = isNaN(ratio) ? "" : "전세가율 " + ratio.toFixed(1) + "%";
-
-    setBuildingReportItem("#report-insurance-value", report.insurance_availability);
-    setBuildingReportItem("#report-building-value", report.building_info);
-    setBuildingReportItem("#report-registry-risk-value", report.registry_risk_summary);
-    setBuildingReportItem("#report-price-ratio-value", priceRatioText);
+    setBuildingReportItem("#report-price-value", priceText);
   }
 
   function setBuildingReportItem(selector, text) {
@@ -1678,9 +1618,7 @@
     try {
       const formData = new FormData();
       formData.append('contract_file', file);
-      const marketPriceValue = document.getElementById('input-market-price')?.value || '0';
       const priorAmountValue = document.getElementById('input-prior-amount')?.value || '0';
-      formData.append('market_price', marketPriceValue.replace(/,/g, ''));
       formData.append('senior_claim_amount', priorAmountValue.replace(/,/g, ''));
 
       const res = await fetch('/analyze', { method: 'POST', body: formData });
@@ -1723,6 +1661,118 @@
 
     // 교차검증 결과
     renderCrossCheckResult(data.cross_check_result);
+
+    // 최종 분석 3종 (위험도 분석 / 보증보험 가입예상 / AI 종합의견) - 교차검증 결과 화면 아래에 이어서 표시
+    fetchAndRenderFinalAnalysis();
+  }
+
+  // ============================================
+  // [최종 분석] 위험도 분석 · 보증보험 가입예상 · AI 종합의견 (교차검증 결과 화면 아래에 이어붙임)
+  // ============================================
+
+  async function fetchAndRenderFinalAnalysis() {
+    try {
+      const res = await fetch('/final-analysis', { method: 'POST' });
+      if (!res.ok) throw new Error('최종 분석 요청이 실패했습니다.');
+      const data = await res.json();
+      renderFinalAnalysis(data);
+    } catch (e) {
+      console.error('최종 분석 실패:', e);
+      const noteEl = $("#final-risk-note");
+      if (noteEl) noteEl.textContent = '전세가율·위험비율을 계산하지 못했어요. 잠시 후 다시 시도해주세요.';
+    }
+  }
+
+  function renderFinalAnalysis(data) {
+    data = data || {};
+    const riskAnalysis = data.risk_analysis || {};
+    renderRatioGauge('jeonse-ratio', riskAnalysis.jeonse_ratio, riskAnalysis.jeonse_level);
+    renderRatioGauge('risk-ratio', riskAnalysis.risk_ratio, riskAnalysis.risk_level);
+    setBuildingReportItem("#final-risk-note", riskAnalysis.detail);
+
+    renderInsuranceEstimate(data.insurance_estimate);
+
+    setBuildingReportItem("#final-opinion-text", data.final_opinion);
+  }
+
+  // tone(안전/주의/위험 또는 높음/보통/낮음)에 맞는 --risk-* CSS 변수 쌍을 반환합니다.
+  // Day1에서 만든 CSS 변수(--risk-safe/--risk-caution/--risk-danger)만 사용한다.
+  function riskToneVars(tone) {
+    if (tone === "안전" || tone === "높음") {
+      return { color: "var(--risk-safe)", bg: "var(--risk-safe-bg)" };
+    }
+    if (tone === "주의" || tone === "보통") {
+      return { color: "var(--risk-caution)", bg: "var(--risk-caution-bg)" };
+    }
+    if (tone === "위험" || tone === "낮음") {
+      return { color: "var(--risk-danger)", bg: "var(--risk-danger-bg)" };
+    }
+    return null;
+  }
+
+  // prefix-percentage / prefix-badge / prefix-bar-indicator 3개 요소를 채웁니다.
+  // 압류 감지 카드 옆에 있던 기존 risk-percentage-large/risk-badge/risk-bar 게이지 컴포넌트를 그대로 재사용.
+  function renderRatioGauge(prefix, ratio, level) {
+    const percentageEl = $("#" + prefix + "-percentage");
+    const badgeEl = $("#" + prefix + "-badge");
+    const indicatorEl = $("#" + prefix + "-bar-indicator");
+
+    const num = Number(ratio);
+    const hasRatio = ratio !== null && ratio !== undefined && !isNaN(num);
+
+    if (percentageEl) {
+      percentageEl.textContent = hasRatio ? num.toFixed(1) + "%" : "계산 불가";
+    }
+    if (indicatorEl) {
+      indicatorEl.style.left = (hasRatio ? Math.min(Math.max(num, 0), 100) : 0) + "%";
+    }
+    if (badgeEl) {
+      badgeEl.textContent = level || "계산 대기";
+      const tone = riskToneVars(level);
+      badgeEl.style.background = tone ? tone.bg : "";
+      badgeEl.style.color = tone ? tone.color : "";
+    }
+  }
+
+  // insurance_estimate: { level, confirmed, needs_check, disclaimer }
+  function renderInsuranceEstimate(estimate) {
+    estimate = estimate || {};
+
+    const badgeEl = $("#insurance-level-badge");
+    if (badgeEl) {
+      badgeEl.textContent = estimate.level || "분석 대기";
+      const tone = riskToneVars(estimate.level);
+      badgeEl.style.background = tone ? tone.bg : "";
+      badgeEl.style.color = tone ? tone.color : "";
+    }
+
+    fillChecklist("#insurance-confirmed-list", estimate.confirmed, "아직 확인된 내용이 없어요.");
+    fillChecklist("#insurance-needs-check-list", estimate.needs_check, "추가로 확인이 필요한 사항은 없어요.", true);
+
+    setBuildingReportItem("#insurance-disclaimer", estimate.disclaimer);
+  }
+
+  // items 배열을 <ul>에 <li>로 채웁니다. caution=true면 --risk-caution 톤으로 표시(확정 판정처럼 보이지 않게
+  // 위험 색상 대신 주의 색상만 사용).
+  function fillChecklist(selector, items, emptyText, caution) {
+    const listEl = $(selector);
+    if (!listEl) return;
+    listEl.innerHTML = "";
+
+    if (!Array.isArray(items) || items.length === 0) {
+      const li = document.createElement("li");
+      li.textContent = emptyText || "";
+      li.style.color = "var(--color-text-muted)";
+      listEl.appendChild(li);
+      return;
+    }
+
+    items.forEach((item) => {
+      const li = document.createElement("li");
+      li.textContent = item;
+      if (caution) li.style.color = "var(--risk-caution)";
+      listEl.appendChild(li);
+    });
   }
 
   // ============================================

@@ -174,6 +174,35 @@ def calculate_risk_ratio(
     return (max_claim_amount + senior_claim_amount) / market_price * 100
 
 
+def calculate_jeonse_ratio(deposit_amount: float, market_price: float) -> Optional[float]:
+    """
+    전세가율을 계산합니다.
+    비율 = 전세보증금 / 시세 * 100
+
+    market_price가 없거나 0 이하이면 비율 계산을 생략하고 None을 반환한다.
+    """
+    if market_price is None or market_price <= 0:
+        return None
+
+    return (deposit_amount or 0.0) / market_price * 100
+
+
+def classify_ratio_level(ratio: Optional[float]) -> str:
+    """
+    비율(%)을 안전/주의/위험 3단계로 분류합니다.
+    static/style.css의 .risk-bar-safe(0~30%)/.risk-bar-caution(30~70%)/.risk-bar-danger(70~100%)
+    게이지 구간 폭과 동일한 임계값을 써서, 전세가율·위험비율 게이지의 막대 색상 구간과
+    배지 판정이 항상 일치하도록 한다.
+    """
+    if ratio is None:
+        return "확인 어려움"
+    if ratio < 30:
+        return "안전"
+    if ratio < 70:
+        return "주의"
+    return "위험"
+
+
 # ---------------------------------------------------------------------------
 # 2. analyze_risk - 위험도 분석 (LLM + 규칙기반 비율 계산 결합)
 # ---------------------------------------------------------------------------
@@ -869,6 +898,7 @@ def estimate_guarantee_insurance(state: ContractState) -> dict:
 
     ⚠️ 주의: 이 판정은 참고용일 뿐이며, 실제 보험 가입 가능 여부는 보증기관의
     심사 결과에 따라 달라질 수 있습니다. 반드시 보증기관에 직접 확인하세요.
+    (그래서 "가입 가능"/"불가능"처럼 단정하지 않고 level 3단계 + 참고용 리스트로만 안내한다)
 
     판정 기준 (4가지 항목):
     1. 압류/가압류 감지 여부 (seizure_detected)
@@ -876,62 +906,82 @@ def estimate_guarantee_insurance(state: ContractState) -> dict:
     3. 위반건축물 여부 (building_data.is_violation_building)
     4. 소유자 일치 여부 (cross_check_result)
 
+    각 항목은 데이터가 있으면 confirmed(확인된 사실)에, 데이터 자체가 없어 확인하지
+    못했으면 needs_check(추가 확인 필요)에 담는다.
+
     Returns:
         {
-            "insurance_level": "높음" | "보통" | "낮음",
-            "reasons": ["항목1", "항목2", ...],
-            "notice": "보증기관 직접 확인 필요 고지문"
+            "level": "높음" | "보통" | "낮음",
+            "confirmed": ["확인된 사실1", ...],
+            "needs_check": ["추가로 확인이 필요한 사항1", ...],
+            "disclaimer": "보증기관 직접 확인 필요 고지문"
         }
     """
-    reasons = []
+    confirmed = []
+    needs_check = []
     risk_count = 0
 
     # 1. 압류/가압류 확인
     seizure_detected = state.get("seizure_detected", False)
     if seizure_detected:
-        reasons.append("압류 또는 가압류가 감지되었습니다")
+        confirmed.append("압류 또는 가압류 기록이 확인되었습니다")
         risk_count += 2  # 압류는 심각한 위험 요소
+    else:
+        confirmed.append("압류·가압류 기록은 확인되지 않았습니다")
 
     # 2. 근저당권 확인
     registry_data = state.get("registry_data")
     if registry_data:
         max_claim_amount = registry_data.get("max_claim_amount", 0.0)
         if max_claim_amount > 0:
-            reasons.append(f"근저당권이 설정되어 있습니다 (채권최고액: {max_claim_amount:,.0f}만원)")
+            confirmed.append(f"근저당권이 설정되어 있습니다 (채권최고액: {max_claim_amount:,.0f}만원)")
             risk_count += 1
+        else:
+            confirmed.append("등기부등본상 근저당권은 확인되지 않았습니다")
+    else:
+        needs_check.append("등기부등본 정보를 확인하지 못해 근저당권 설정 여부를 알 수 없어요")
 
     # 3. 위반건축물 확인
     building_data = state.get("building_data")
-    if building_data and building_data.get("is_violation_building"):
-        reasons.append("위반건축물로 등재되어 있습니다")
-        risk_count += 2  # 위반건축물도 심각한 위험 요소
+    if building_data:
+        if building_data.get("is_violation_building"):
+            confirmed.append("건축물대장상 위반건축물로 등재되어 있습니다")
+            risk_count += 2  # 위반건축물도 심각한 위험 요소
+        else:
+            confirmed.append("위반건축물로 등재되어 있지 않습니다")
+    else:
+        needs_check.append("건축물대장 조회에 실패해 위반건축물 여부를 확인하지 못했어요")
 
     # 4. 소유자 일치 확인
     cross_check_result = state.get("cross_check_result", "")
-    if "불일치" in cross_check_result or "다릅니다" in cross_check_result:
-        reasons.append("등기부등본 소유자와 계약서 임대인이 일치하지 않습니다")
-        risk_count += 1
-
-    # 판정
-    if risk_count >= 3:
-        insurance_level = "낮음"
-    elif risk_count >= 1:
-        insurance_level = "보통"
+    if cross_check_result:
+        if "불일치" in cross_check_result or "다릅니다" in cross_check_result:
+            confirmed.append("등기부등본 소유자와 계약서 임대인의 이름이 일치하지 않습니다")
+            risk_count += 1
+        else:
+            confirmed.append("등기부등본 소유자와 계약서 임대인의 이름이 일치합니다")
     else:
-        insurance_level = "높음"
-        if not reasons:
-            reasons.append("주요 위험 요소가 확인되지 않았습니다")
+        needs_check.append("소유자·임대인 교차검증이 아직 완료되지 않았어요")
 
-    notice = (
+    # 판정 (risk_count가 높을수록 가입 가능성을 낮게 참고 안내)
+    if risk_count >= 3:
+        level = "낮음"
+    elif risk_count >= 1:
+        level = "보통"
+    else:
+        level = "높음"
+
+    disclaimer = (
         "⚠️ 이 판정은 참고용입니다. 실제 보증보험 가입 가능 여부는 "
         "HUG(주택도시보증공사), SGI서울보증, HF한국주택금융공사 등 보증기관의 "
         "심사 결과에 따라 달라질 수 있으므로 반드시 직접 확인하시기 바랍니다."
     )
 
     return {
-        "insurance_level": insurance_level,
-        "reasons": reasons,
-        "notice": notice
+        "level": level,
+        "confirmed": confirmed,
+        "needs_check": needs_check,
+        "disclaimer": disclaimer,
     }
 
 

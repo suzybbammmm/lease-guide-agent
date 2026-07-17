@@ -394,14 +394,14 @@ button {
 }
 
 .check-ok {
-  color: var(--color-ok);
+  color: var(--risk-safe);
 }
 
 .check-warn,
 .field-missing,
 .term-risk {
-  color: var(--color-warn);
-  background: var(--color-warn-bg);
+  color: var(--risk-danger);
+  background: var(--risk-danger-bg);
   padding: 6px 10px;
   border-radius: 6px;
 }
@@ -421,7 +421,7 @@ button {
 }
 
 .cross-check-result.mismatch {
-  background: var(--color-warn-bg);
+  background: var(--risk-danger-bg);
 }
 
 /* 위험 비율 패널 */
