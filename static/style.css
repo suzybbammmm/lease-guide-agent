@@ -2656,6 +2656,12 @@ html, body {
   color: #065F46;
 }
 
+.building-report-grid .card:nth-child(4) .building-report-item-value {
+  word-break: keep-all;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 /* 압류 경고 Alert Card */
 .seizure-alert-card {
   background: #FEF2F2;
