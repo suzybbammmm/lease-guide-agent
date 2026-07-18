@@ -21,6 +21,10 @@
     phase3: null, // 체크리스트 결과
     finalAnalysis: null // 최종 분석 결과 (위험도, 보증보험, AI 의견)
   };
+  // IIFE 바깥(index.html에서 이동된 레거시 함수들, 예: renderFilingCards)에서도 같은 캐시를
+  // 참조할 수 있도록 동일 객체를 window에 노출한다. 이후 analysisResults.phase1 = ... 같은
+  // 프로퍼티 갱신은 참조가 같으므로 window.analysisResults에도 그대로 반영된다.
+  window.analysisResults = analysisResults;
 
   // ============================================
   // F-2: 용어사전 관련 함수들 (전역 스코프)
@@ -119,6 +123,8 @@
             replacement: replacement,
             term: term
           });
+          // 같은 답변 안에서 동일한 용어가 여러 번 등장해도 가장 처음 등장한 위치에만 토글을 붙인다.
+          break;
         }
       }
     });
@@ -241,7 +247,11 @@
 
     // F-2: assistant 응답일 때 용어사전 하이라이팅 적용
     if (role === "assistant") {
-      bubble.innerHTML = highlightGlossaryTermsInText(html);
+      // 문장 구분을 위해 넣어둔 개행(\n)을 <br>로 변환해 줄바꿈 표시,
+      // LLM이 마크다운으로 준 **강조** 표기는 <strong>으로 변환
+      bubble.innerHTML = applyMarkdownBold(
+        highlightGlossaryTermsInText(html).replace(/\n/g, "<br>")
+      );
     } else {
       bubble.innerHTML = html;
     }
@@ -355,6 +365,13 @@
     if (data.contract_uploaded) {
       analysisResults.phase2 = data;
     }
+
+    // Phase 3 체크리스트(전세보증금 반환보증 등)가 참조하는 전역 상태 갱신
+    window.state = window.state || {};
+    if (data.registry_data) window.state.registry_data = data.registry_data;
+    if (data.building_data) window.state.building_data = data.building_data;
+    if (data.market_data) window.state.market_data = data.market_data;
+    if (data.cross_check_items) window.state.cross_check_items = data.cross_check_items;
   }
 
   // registry_data: { address, max_claim_amount, seizure_detected, owner_name }
@@ -1392,6 +1409,15 @@
       analysisResults.finalAnalysis = null;
       console.log('[계약 취소] 분석 결과 캐시 초기화 완료');
 
+      // 체크리스트/보증보험 판정 등이 참조하던 전역 상태 초기화
+      window.state = {};
+
+      // 사이드바 D-Day 카운터 초기화 및 숨김
+      const counterPanel = document.getElementById('dday-counter-panel');
+      const counterList = document.getElementById('dday-counter-list');
+      if (counterList) counterList.innerHTML = '';
+      if (counterPanel) counterPanel.classList.add('hidden');
+
       // 화면을 1번 탭(Phase 1: 등기부등본 분석)으로 초기화
       goToStep(1);
     } catch (e) {
@@ -1438,6 +1464,8 @@
       return;
     }
 
+    const typingWrap = appendTypingIndicator();
+
     try {
       const res = await fetch("/sessions/messages", {
         method: "POST",
@@ -1450,20 +1478,55 @@
         throw new Error(err.detail || "메시지 전송이 실패했습니다.");
       }
       const data = await res.json();
+      removeTypingIndicator(typingWrap);
       handleChatResponse(text, data);
     } catch (e) {
+      removeTypingIndicator(typingWrap);
       appendChatBubble("assistant", "죄송해요, 답변을 가져오지 못했어요: " + e.message);
+    }
+  }
+
+  // AI 답변 생성 중임을 알리는 "답변 작성 중" 말풍선을 채팅창에 추가합니다.
+  function appendTypingIndicator() {
+    const history = $("#chat-history");
+    if (!history) return null;
+
+    const wrap = document.createElement("div");
+    wrap.className = "chat-message assistant chat-typing";
+
+    const avatar = document.createElement("div");
+    avatar.className = "chat-avatar";
+    avatar.textContent = "AI";
+
+    const bubble = document.createElement("div");
+    bubble.className = "chat-bubble";
+    bubble.innerHTML =
+      '답변 작성 중<span class="chat-typing-dots"><span></span><span></span><span></span></span>';
+
+    wrap.appendChild(avatar);
+    wrap.appendChild(bubble);
+    history.appendChild(wrap);
+    history.scrollTop = history.scrollHeight;
+
+    return wrap;
+  }
+
+  // appendTypingIndicator()로 추가한 말풍선을 제거합니다.
+  function removeTypingIndicator(wrap) {
+    if (wrap && wrap.parentNode) {
+      wrap.parentNode.removeChild(wrap);
     }
   }
 
   function handleChatResponse(question, data) {
     const reply = data.reply || data.answer || "";
-    const bubble = appendChatBubble("assistant", escapeHtml(reply));
-
-    // F-2: 응답에 실린 용어사전 등재 단어마다 토글 버튼 삽입
-    if (bubble && Array.isArray(data.glossary_terms)) {
-      data.glossary_terms.forEach((term) => attachGlossaryToggle(bubble, term));
-    }
+    // 가독성을 위해 문장이 끝날 때마다 줄바꿈을 넣는다 (문장이 여러 개일 때만 의미 있음)
+    // F-2: 답변 안에 등장하는 용어사전 단어의 "?" 토글은 appendChatBubble 안에서
+    // highlightGlossaryTermsInText()가 이미 인라인으로 붙여준다(첫 등장에만, 클라이언트
+    // glossaryCache 기준). data.glossary_terms(백엔드가 준 {term,start,end} 목록)를 따로
+    // 말풍선 아래에 버튼으로 또 붙이면 같은 기능이 중복되고, term이 객체라 "[object Object]"
+    // 라는 깨진 버튼까지 생기므로 별도로 붙이지 않는다.
+    const bubble = appendChatBubble("assistant", escapeHtml(insertSentenceBreaks(reply)));
 
     // 상태전환 확인 메시지인지 판단해서 일정탭을 새로고침
     // (백엔드가 명시적 플래그(stage_changed)를 주면 그것을 우선 사용,
@@ -1472,46 +1535,6 @@
     if (stageChanged) {
       refreshDeadlines();
     }
-  }
-
-  // 답변 말풍선 아래에 "[단어가 뭐예요?]" 토글 버튼과 접이식 설명 영역을 붙입니다.
-  function attachGlossaryToggle(bubble, term) {
-    const toggleBtn = document.createElement("button");
-    toggleBtn.type = "button";
-    toggleBtn.className = "glossary-toggle-btn secondary-btn";
-    toggleBtn.textContent = "[" + term + "가 뭐예요?]";
-    toggleBtn.style.marginTop = "8px";
-    toggleBtn.style.marginRight = "6px";
-
-    const defBox = document.createElement("div");
-    defBox.className = "glossary-definition hidden";
-    defBox.style.marginTop = "6px";
-    defBox.style.fontSize = "13px";
-    defBox.style.color = "var(--color-text-muted)";
-
-    toggleBtn.addEventListener("click", async () => {
-      const isHidden = defBox.classList.contains("hidden");
-
-      if (isHidden && !glossaryCache[term]) {
-        toggleBtn.disabled = true;
-        try {
-          const res = await fetch("/terms/" + encodeURIComponent(term));
-          if (!res.ok) throw new Error("용어 설명을 불러오지 못했습니다.");
-          const data = await res.json();
-          glossaryCache[term] = data.definition || data.description || "설명을 찾을 수 없어요.";
-        } catch (e) {
-          glossaryCache[term] = "용어 설명을 불러오지 못했어요: " + e.message;
-        } finally {
-          toggleBtn.disabled = false;
-        }
-      }
-
-      defBox.textContent = glossaryCache[term] || "";
-      defBox.classList.toggle("hidden", !isHidden);
-    });
-
-    bubble.appendChild(toggleBtn);
-    bubble.appendChild(defBox);
   }
 
   // ============================================
@@ -1590,6 +1613,20 @@
     return div.innerHTML;
   }
 
+  // 가독성을 위해 문장 종결부호(./!/?) 뒤에 공백이 오면 줄바꿈으로 바꿔준다.
+  // 문장이 하나뿐이면 매칭되는 곳이 없어 원문 그대로 반환된다.
+  function insertSentenceBreaks(text) {
+    if (!text) return text;
+    // 숫자 뒤의 마침표("1." 같은 번호 매기기 표기)는 문장 종결이 아니므로 줄바꿈 대상에서 제외
+    return String(text).replace(/(?<!\d)([.!?])(\s+)(?=\S)/g, (match, punct) => punct + "\n");
+  }
+
+  // LLM 답변에 섞여 나오는 "**굵게**" 마크다운 표기를 <strong> 태그로 바꿔준다.
+  function applyMarkdownBold(text) {
+    if (!text) return text;
+    return text.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  }
+
   // ============================================
   // 금액 포맷 (콤마 추가)
   // ============================================
@@ -1608,9 +1645,11 @@
   // Step Wizard 관리 함수
   // ============================================
 
-  // Step Wizard(1~7)는 4-Phase 구조에 대응합니다.
-  // Step 1-2: Phase 1 (등기부등본), Step 3-5: Phase 2 (계약서), Step 5.5: 날짜 선택, Step 6: Phase 3 (체크리스트), Step 7: Phase 4 (리포트)
-  const STEP_TO_PHASE = { 1: 1, 2: 1, 3: 2, 4: 2, 5: 2, 5.5: 2, 6: 3, 7: 4 };
+  // Step Wizard는 3-Phase 구조에 대응합니다.
+  // Step 1-2: Phase 1 (등기부등본), Step 3-5: Phase 2 (계약서 검토·분석),
+  // Step 5.5: 계약 완료 날짜 선택, Step 5.8: 계약 리포트 추출(Phase 2 내부 마지막 단계),
+  // Step 6: Phase 3 (계약 진행 체크리스트)
+  const STEP_TO_PHASE = { 1: 1, 2: 1, 3: 2, 4: 2, 5: 2, 5.5: 2, 5.8: 2, 6: 3 };
 
   function goToStep(stepNumber) {
     // 모든 Step 숨기기
@@ -1618,9 +1657,9 @@
       el.classList.add('hidden');
     });
 
-    // Step 7 (Phase 4 리포트)은 동적 렌더링
-    if (stepNumber === 7) {
-      renderPhase4Report();
+    // Step 5.8 (계약 리포트 추출)은 동적 렌더링
+    if (stepNumber === 5.8) {
+      renderContractReportPreview();
     }
 
     // 현재 Step만 표시
@@ -1806,17 +1845,32 @@
     if (step5Next) step5Next.addEventListener('click', goToStep5_5);
     if (step5Prev) step5Prev.addEventListener('click', () => goToStep(4));
 
-    // Step 5.5 버튼 (날짜 선택 → 체크리스트)
+    // Step 5.5 버튼 (날짜 선택 → 계약 리포트 추출)
     const step5_5Next = document.getElementById('step-5-5-next-btn');
     const step5_5Prev = document.getElementById('step-5-5-prev-btn');
-    if (step5_5Next) step5_5Next.addEventListener('click', loadChecklistWithDateAndGoToStep6);
+    if (step5_5Next) step5_5Next.addEventListener('click', goToReportStep);
     if (step5_5Prev) step5_5Prev.addEventListener('click', () => goToStep(5));
 
-    // Step 6 버튼 (체크리스트 → 리포트)
+    // Step 5.8 버튼 (계약 리포트 추출 → 체크리스트)
+    const reportPdfBtn = document.getElementById('report-pdf-export-btn');
+    const stepReportPrev = document.getElementById('step-report-prev-btn');
+    const stepReportNext = document.getElementById('step-report-next-btn');
+    if (reportPdfBtn) reportPdfBtn.addEventListener('click', exportContractReportPdf);
+    if (stepReportPrev) stepReportPrev.addEventListener('click', () => goToStep5_5WithoutReset());
+    if (stepReportNext) stepReportNext.addEventListener('click', loadChecklistWithDateAndGoToStep6);
+
+    // Step 6 버튼 (레거시: step-6-panel은 phase-2-panel 안에 중첩되어 실제로는
+    // 보이지 않는 패널이지만, 혹시 남아있는 참조가 깨지지 않도록 홈으로 이동시켜둔다)
     const step6Next = document.getElementById('step-6-next-btn');
     const step6Prev = document.getElementById('step-6-prev-btn');
-    if (step6Next) step6Next.addEventListener('click', () => goToStep(7));
+    if (step6Next) step6Next.addEventListener('click', () => goToStep(1));
     if (step6Prev) step6Prev.addEventListener('click', () => goToStep5_5WithoutReset());
+
+    // Phase 3 패널(계약 진행 체크리스트, step 6 진입 시 실제로 표시되는 화면) 버튼
+    const phase3Home = document.getElementById('phase3-home-btn');
+    const phase3Prev = document.getElementById('phase3-prev-btn');
+    if (phase3Home) phase3Home.addEventListener('click', () => goToStep(1));
+    if (phase3Prev) phase3Prev.addEventListener('click', () => goToStep(5.8));
 
     // 계약서 업로드 버튼
     const contractUploadBtn = document.getElementById('contract-upload-submit-btn');
@@ -2008,6 +2062,20 @@
     goToStep(5.5);
   }
 
+  // ============================================
+  // Step 5.8: 계약 리포트 추출 (Phase 2 내부 마지막 단계)
+  // ============================================
+
+  // 계약 완료 날짜가 선택되어야 리포트로 넘어갈 수 있다 (일정 계산의 기준 날짜이기 때문).
+  function goToReportStep() {
+    const dateInput = document.getElementById('contract-completion-date');
+    if (!dateInput || !dateInput.value) {
+      alert('계약 완료 날짜를 선택해주세요.');
+      return;
+    }
+    goToStep(5.8);
+  }
+
   async function loadChecklistWithDateAndGoToStep6() {
     const dateInput = document.getElementById('contract-completion-date');
     if (!dateInput || !dateInput.value) {
@@ -2015,14 +2083,14 @@
       return;
     }
 
-    const contractDate = dateInput.value;
-    console.log('[Step 5.5] 선택된 계약 완료일:', contractDate);
+    console.log('[Step 5.5] 선택된 계약 완료일:', dateInput.value);
 
     try {
       setLoading(true, '계약 후 일정을 계산하고 있습니다...');
 
-      // 선택된 날짜 기준으로 D-Day 계산
-      const deadlines = calculateDeadlines(contractDate);
+      // 계약서 분석 때 읽어온 잔금일·입주일·계약기간을 기준으로 D-Day 계산
+      // (해당 날짜를 추출하지 못한 항목만 계약 완료일로 보완)
+      const deadlines = calculateContractDeadlines();
 
       // 사이드바에 D-Day 카운터 표시
       renderDDayCounter(deadlines);
@@ -2040,51 +2108,103 @@
     }
   }
 
-  // 계약 완료일 기준으로 주요 일정 계산
-  function calculateDeadlines(contractDateStr) {
-    const contractDate = new Date(contractDateStr);
+  // "YYYY.MM.DD" 또는 "YYYY-MM-DD" 형식의 문자열을 Date로 파싱한다 (계약서 OCR/Vision
+  // 추출 결과와 <input type="date"> 값이 구분자가 달라 둘 다 지원해야 한다).
+  function parseContractDateStr(str) {
+    if (!str) return null;
+    const m = String(str).trim().match(/^(\d{4})[.\-](\d{1,2})[.\-](\d{1,2})/);
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function formatContractDate(date) {
+    if (!date) return null;
+    const yyyy = date.getFullYear();
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+    return `${yyyy}.${mm}.${dd}`;
+  }
+
+  // 계약서 분석 때 읽어온 잔금일(balance_date)·입주일(period_start)·임대차 종료일(period_end)을
+  // 기준으로 주요 일정을 계산한다. 계약서에서 추출하지 못한 날짜만 계약 완료일(사용자 입력)로 보완한다.
+  // 기준 규칙은 schedule/deadlines.py의 calculate_deadlines()와 동일하게 맞춘다.
+  function calculateContractDeadlines() {
+    const contractDetails = (analysisResults.phase2 && analysisResults.phase2.contract_details) || {};
+    const dateInput = document.getElementById('contract-completion-date');
+    const fallbackDate = parseContractDateStr(dateInput && dateInput.value);
+
+    const balanceDate = parseContractDateStr(contractDetails.balance_date) || fallbackDate;
+    const moveInDate = parseContractDateStr(contractDetails.period_start) || fallbackDate;
+    const periodEndDate = parseContractDateStr(contractDetails.period_end);
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
+    const toDday = (date) => date ? Math.ceil((date - today) / (1000 * 60 * 60 * 24)) : null;
+
     const deadlines = [];
 
-    // 1. 전입신고: 계약일(입주일로 간주) + 14일
-    const jeoninDate = new Date(contractDate);
-    jeoninDate.setDate(jeoninDate.getDate() + 14);
-    const jeoninDDay = Math.ceil((jeoninDate - today) / (1000 * 60 * 60 * 24));
-
+    // 1. 잔금송금 (계약서상 잔금 지급일 그대로)
     deadlines.push({
-      name: '전입신고',
-      date: jeoninDate,
-      dday: jeoninDDay,
-      description: '입주 후 14일 이내',
+      name: '잔금송금',
+      date: balanceDate,
+      dday: toDday(balanceDate),
+      description: balanceDate ? '계약서상 잔금 지급일' : '계약서에서 잔금 지급일을 확인하지 못했어요',
       priority: 'high'
     });
 
-    // 2. 확정일자/계약신고: 계약일 + 30일
-    const hwakjeongDate = new Date(contractDate);
-    hwakjeongDate.setDate(hwakjeongDate.getDate() + 30);
-    const hwakjeongDDay = Math.ceil((hwakjeongDate - today) / (1000 * 60 * 60 * 24));
-
+    // 2. 입주일자 (계약서상 입주일 그대로)
     deadlines.push({
-      name: '확정일자·계약신고',
-      date: hwakjeongDate,
-      dday: hwakjeongDDay,
-      description: '계약일로부터 30일 이내',
+      name: '입주일자',
+      date: moveInDate,
+      dday: toDday(moveInDate),
+      description: moveInDate ? '계약서상 입주일' : '계약서에서 입주일을 확인하지 못했어요',
+      priority: 'high'
+    });
+
+    // 3. 확정일자 (입주일 + 15일, 전입신고와 같은 날 권장)
+    let confirmedDate = null;
+    if (moveInDate) {
+      confirmedDate = new Date(moveInDate);
+      confirmedDate.setDate(confirmedDate.getDate() + 15);
+    }
+    deadlines.push({
+      name: '확정일자, 전입신고',
+      date: confirmedDate,
+      dday: toDday(confirmedDate),
+      description: '입주 후 15일 이내 (전입신고와 같은 날 권장)',
       priority: 'medium'
     });
 
-    // 3. 보증보험: 이사 전까지 (계약일 + 30일로 가정)
-    const insuranceDate = new Date(contractDate);
-    insuranceDate.setDate(insuranceDate.getDate() + 30);
-    const insuranceDDay = Math.ceil((insuranceDate - today) / (1000 * 60 * 60 * 24));
-
+    // 4. 보증보험가입 (잔금일 3일 전)
+    let insuranceDate = null;
+    if (balanceDate) {
+      insuranceDate = new Date(balanceDate);
+      insuranceDate.setDate(insuranceDate.getDate() - 3);
+    }
     deadlines.push({
-      name: '보증보험 가입',
+      name: '보증보험가입',
       date: insuranceDate,
-      dday: insuranceDDay,
-      description: '계약 후 ~ 이사 전',
+      dday: toDday(insuranceDate),
+      description: '잔금 지급일 3일 전까지',
       priority: 'low'
+    });
+
+    // 5. 계약갱신 확인일 (임대차 기간 종료 6개월 전 ~ 2개월 전, D-Day가 아닌 날짜 범위 그대로 표시)
+    let renewalRangeText = null;
+    if (periodEndDate) {
+      const sixMonthsBefore = new Date(periodEndDate);
+      sixMonthsBefore.setMonth(sixMonthsBefore.getMonth() - 6);
+      const twoMonthsBefore = new Date(periodEndDate);
+      twoMonthsBefore.setMonth(twoMonthsBefore.getMonth() - 2);
+      renewalRangeText = `${formatContractDate(sixMonthsBefore)}(6개월전) ~ ${formatContractDate(twoMonthsBefore)}(2개월전)`;
+    }
+    deadlines.push({
+      name: '계약갱신 확인일',
+      rangeText: renewalRangeText || '계약서에서 임대차 기간을 확인하지 못했어요',
+      description: '이 기간 안에 임대인에게 계약갱신 여부를 확인하세요 (주택임대차보호법상 갱신요구권 행사 기간)',
+      priority: 'medium'
     });
 
     return deadlines;
@@ -2221,6 +2341,28 @@
           전세 계약 종료 시 보증금을 돌려받지 못하는 경우를 대비한 보증상품입니다. 안전한 계약을 했더라도 혹시 모를 사태에 대비하는 것이 현명합니다.
         </p>
 
+        <div style="margin-left: 44px; margin-bottom: 16px;">
+          <h4 style="font-size: 15px; font-weight: 800; margin: 0 0 8px 0; color: #1F2937;">가입이 어려운 경우</h4>
+          <p style="font-size: 13px; color: #4B5563; margin: 0 0 16px 0;">전세가율이 너무 높은 경우 가입이 어려울 수 있습니다.</p>
+
+          <h4 style="font-size: 15px; font-weight: 800; margin: 0 0 8px 0; color: #1F2937;">HUG 가입 조건</h4>
+          <ul style="list-style: disc; padding-left: 20px; font-size: 13.5px; color: #4B5563; margin: 0 0 20px 0; line-height: 1.7;">
+            <li>수도권 7억 원 이하 주택 · 전세가율 일정 수준 이하</li>
+            <li>계약 기간에 따라 보증 기간이 동일하게 설정됨</li>
+            <li>임대인의 동의는 별도로 필요하지 않으나, 임대인 정보(성명·연락처·주민번호 등)와 임대차 계약서, 확정일자가 필요함</li>
+          </ul>
+
+          <h4 style="font-size: 15px; font-weight: 800; margin: 0 0 10px 0; color: #1F2937;">📋 우리 계약의 보증보험 가입 가능성 (AI 분석 결과)</h4>
+          <div class="bg-gray-900 text-white rounded-2xl p-6 shadow-lg" id="guarantee-summary" style="margin-bottom: 16px;"></div>
+          <div id="guarantee-status-banner" style="margin-bottom: 16px;"></div>
+
+          <h5 style="font-size: 14px; font-weight: 700; margin: 0 0 10px 0; color: #1F2937;">✅ 앞단계에서 확인된 내용</h5>
+          <div class="bg-gray-50 border border-gray-200 rounded-xl p-5" id="cross-check-summary" style="margin-bottom: 20px;"></div>
+
+          <h5 style="font-size: 14px; font-weight: 700; margin: 0 0 10px 0; color: #1F2937;">가입 전 확인사항</h5>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="guarantee-checklist-grid" style="margin-bottom: 4px;"></div>
+        </div>
+
         <div style="margin-left: 44px; background: white; border: 1px solid #E5E7EB; border-radius: 10px; padding: 20px; margin-bottom: 16px;">
           <h4 style="font-size: 15px; font-weight: 800; margin: 0 0 8px 0; color: #1F2937;">가입 권장 시기</h4>
           <p style="font-size: 14px; color: #4B5563; margin: 0 0 16px 0;">계약 후 ~ 이사 전</p>
@@ -2299,6 +2441,12 @@
     const step6Prev = document.getElementById('step-6-prev-btn');
     if (step6Next) step6Next.addEventListener('click', () => goToStep(7));
     if (step6Prev) step6Prev.addEventListener('click', () => goToStep5_5WithoutReset());
+
+    // 계약서 분석 파트(최종 분석)에서 판정한 보증보험 가입 가능성을 그대로 재사용해 표시
+    renderGuaranteeSummary();
+    renderGuaranteeStatus();
+    renderCrossCheckSummary();
+    renderGuaranteeChecklist();
   }
 
   // ============================================
@@ -2398,31 +2546,48 @@
 
     let html = '';
     deadlines.forEach(deadline => {
-      const { name, dday, date, description, priority } = deadline;
+      const { name, dday, date, description, rangeText } = deadline;
 
-      let ddayText = '';
-      let ddayColor = '';
-      let bgColor = '';
-
-      if (dday < 0) {
-        ddayText = `D+${Math.abs(dday)}`;
-        ddayColor = '#DC2626'; // 빨강 (지남)
-        bgColor = '#FEE2E2';
-      } else if (dday === 0) {
-        ddayText = 'D-Day';
-        ddayColor = '#DC2626'; // 빨강 (오늘)
-        bgColor = '#FEE2E2';
-      } else if (dday <= 7) {
-        ddayText = `D-${dday}`;
-        ddayColor = '#F59E0B'; // 주황 (1주일 이내)
-        bgColor = '#FEF3C7';
-      } else {
-        ddayText = `D-${dday}`;
-        ddayColor = '#3B82F6'; // 파랑 (여유)
-        bgColor = '#EFF6FF';
+      // 계약갱신 확인일처럼 D-Day가 아니라 날짜 범위를 그대로 보여줘야 하는 항목
+      if (rangeText !== undefined) {
+        html += `
+          <div style="padding: 12px 14px; background: #F5F3FF; border-radius: 8px; border: 1px solid #8B5CF6;">
+            <div style="font-size: 14px; font-weight: 700; color: #1F2937; margin-bottom: 4px;">${name}</div>
+            <div style="font-size: 13px; font-weight: 800; color: #6D28D9; margin-bottom: 4px;">${rangeText}</div>
+            <div style="font-size: 12px; color: #6B7280;">${description}</div>
+          </div>
+        `;
+        return;
       }
 
-      const dateDisplay = date.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
+      let ddayText, ddayColor, bgColor, dateDisplay;
+
+      // 계약서에서 날짜를 추출하지 못한 경우 (date/dday가 null)
+      if (dday === null || dday === undefined || !date) {
+        ddayText = '확인 필요';
+        ddayColor = '#9CA3AF';
+        bgColor = '#F3F4F6';
+        dateDisplay = '';
+      } else {
+        if (dday < 0) {
+          ddayText = `D+${Math.abs(dday)}`;
+          ddayColor = '#DC2626'; // 빨강 (지남)
+          bgColor = '#FEE2E2';
+        } else if (dday === 0) {
+          ddayText = 'D-Day';
+          ddayColor = '#DC2626'; // 빨강 (오늘)
+          bgColor = '#FEE2E2';
+        } else if (dday <= 7) {
+          ddayText = `D-${dday}`;
+          ddayColor = '#F59E0B'; // 주황 (1주일 이내)
+          bgColor = '#FEF3C7';
+        } else {
+          ddayText = `D-${dday}`;
+          ddayColor = '#3B82F6'; // 파랑 (여유)
+          bgColor = '#EFF6FF';
+        }
+        dateDisplay = date.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' }) + ' · ';
+      }
 
       html += `
         <div style="padding: 12px 14px; background: ${bgColor}; border-radius: 8px; border: 1px solid ${ddayColor};">
@@ -2431,7 +2596,7 @@
             <span style="font-size: 16px; font-weight: 800; color: ${ddayColor};">${ddayText}</span>
           </div>
           <div style="font-size: 12px; color: #6B7280;">
-            ${dateDisplay} · ${description}
+            ${dateDisplay}${description}
           </div>
         </div>
       `;
@@ -2444,93 +2609,221 @@
   // Phase 4: 계약 리포트 생성
   // ============================================
 
-  function renderPhase4Report() {
-    const step7Content = document.getElementById('step-7-content');
-    if (!step7Content) return;
+  // ============================================
+  // 계약 리포트 (Step 5.8) — 임차인이 계약 과정을 기록용으로 보관하기 위한 문서.
+  // analysisResults(phase1/phase2/finalAnalysis)에 이미 캐시된 결과만 재사용하고,
+  // 별도 API를 다시 호출하지 않는다.
+  // ============================================
 
-    step7Content.innerHTML = `
-      <div class="report-container" style="max-width: 900px; margin: 0 auto; padding: 20px;">
-        <h2 style="font-size: 28px; font-weight: bold; margin-bottom: 24px; color: #1a56db; text-align: center;">
-          📄 계약 리포트
-        </h2>
-
-        <div style="background: white; border-radius: 16px; padding: 32px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-bottom: 24px;">
-          <div style="text-align: center; margin-bottom: 32px;">
-            <div style="font-size: 64px; margin-bottom: 16px;">✅</div>
-            <h3 style="font-size: 24px; font-weight: bold; margin-bottom: 12px; color: #1e40af;">
-              계약 분석이 모두 완료되었습니다!
-            </h3>
-            <p style="font-size: 16px; color: #6b7280; line-height: 1.6;">
-              등기부등본부터 계약서 검토, 최종 위험도 분석까지<br>
-              모든 단계를 성공적으로 마쳤어요.
-            </p>
-          </div>
-
-          <div style="border-top: 2px solid #e5e7eb; padding-top: 24px; margin-top: 24px;">
-            <h4 style="font-size: 18px; font-weight: bold; margin-bottom: 16px; color: #374151;">
-              📋 리포트에 포함된 내용
-            </h4>
-            <ul style="list-style: none; padding: 0; margin: 0;">
-              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
-                <span style="font-size: 20px; margin-right: 12px;">🏠</span>
-                <span style="font-size: 15px; color: #4b5563;">등기부등본 분석 결과 (근저당, 압류, 소유자 정보)</span>
-              </li>
-              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
-                <span style="font-size: 20px; margin-right: 12px;">🏢</span>
-                <span style="font-size: 15px; color: #4b5563;">건물 리포트 (위반건축물 여부, 실거래가)</span>
-              </li>
-              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
-                <span style="font-size: 20px; margin-right: 12px;">📝</span>
-                <span style="font-size: 15px; color: #4b5563;">계약서 핵심 정보 및 특약 위험도 분석</span>
-              </li>
-              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
-                <span style="font-size: 20px; margin-right: 12px;">🔍</span>
-                <span style="font-size: 15px; color: #4b5563;">교차검증 결과 (소유자-임대인 일치 여부)</span>
-              </li>
-              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
-                <span style="font-size: 20px; margin-right: 12px;">📊</span>
-                <span style="font-size: 15px; color: #4b5563;">위험도 분석 (전세가율, 위험비율)</span>
-              </li>
-              <li style="padding: 12px 0; border-bottom: 1px solid #f3f4f6; display: flex; align-items: center;">
-                <span style="font-size: 20px; margin-right: 12px;">🛡️</span>
-                <span style="font-size: 15px; color: #4b5563;">보증보험 가입예상 판정</span>
-              </li>
-              <li style="padding: 12px 0; display: flex; align-items: center;">
-                <span style="font-size: 20px; margin-right: 12px;">🤖</span>
-                <span style="font-size: 15px; color: #4b5563;">AI 최종 종합의견</span>
-              </li>
-            </ul>
-          </div>
-
-          <div style="margin-top: 32px; padding: 20px; background: #eff6ff; border-radius: 12px; border-left: 4px solid #3b82f6;">
-            <h4 style="font-size: 16px; font-weight: bold; margin-bottom: 8px; color: #1e40af;">
-              💡 다음 단계 안내
-            </h4>
-            <p style="font-size: 14px; color: #1e3a8a; line-height: 1.7; margin: 0;">
-              리포트 PDF 추출 기능은 현재 준비 중입니다.<br>
-              지금까지 확인하신 분석 결과를 참고하여 계약을 진행하시고,<br>
-              좌측 사이드바의 "D-Day 카운터"에서 전입신고, 확정일자 등 중요 일정을 확인하세요.
-            </p>
-          </div>
-
-          <!-- 네비게이션 버튼 -->
-          <div style="display: flex; justify-content: space-between; margin-top: 32px;">
-            <button id="step-7-prev-btn" class="btn btn-secondary" style="padding: 12px 24px; font-size: 16px;">
-              ← 이전 (체크리스트)
-            </button>
-            <button id="step-7-home-btn" class="btn btn-primary" style="padding: 12px 32px; font-size: 16px; background: linear-gradient(135deg, #1D5FD1 0%, #4F7CDE 100%);">
-              🏠 홈으로
-            </button>
-          </div>
+  function reportSectionCard(icon, title, bodyHtml) {
+    return `
+      <div style="background: #FFFFFF; border: 2px solid #E5E7EB; border-radius: 16px; overflow: hidden; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);">
+        <div style="background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%); padding: 14px 20px; display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #93C5FD;">
+          <span style="font-size: 20px;">${icon}</span>
+          <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #1E3A8A;">${title}</h3>
+        </div>
+        <div style="padding: 20px;">
+          ${bodyHtml}
         </div>
       </div>
     `;
+  }
 
-    // 버튼 이벤트 재등록
-    const step7Prev = step7Content.querySelector('#step-7-prev-btn');
-    const step7Home = step7Content.querySelector('#step-7-home-btn');
-    if (step7Prev) step7Prev.addEventListener('click', () => goToStep(6));
-    if (step7Home) step7Home.addEventListener('click', () => goToStep(1));
+  function reportInfoRow(label, value) {
+    return `
+      <div style="display: flex; padding: 9px 0; border-bottom: 1px solid #F3F4F6; font-size: 14px;">
+        <div style="width: 38%; color: #6B7280; font-weight: 600;">${label}</div>
+        <div style="width: 62%; color: #1F2937; font-weight: 500; word-break: break-word;">${value}</div>
+      </div>
+    `;
+  }
+
+  // TODO: 현재는 브라우저 인쇄 기능(다른이름으로 저장 → PDF)을 이용한 간이 구현이다.
+  // 다이얼로그 없이 바로 PDF 파일을 내려받게 하려면 jsPDF/html2canvas 같은 라이브러리
+  // 도입이 필요하다 (지금은 별도 의존성 추가 없이 동작하는 방식을 택함).
+  function exportContractReportPdf() {
+    window.print();
+  }
+
+  function renderContractReportPreview() {
+    const previewEl = document.getElementById('report-preview-content');
+    if (!previewEl) return;
+
+    // 계약서가 업로드된 경우 phase2 응답을, 아직이면 phase1 응답을 기준으로 삼는다
+    // (둘 다 registry_data/building_data/market_data를 동일한 형태로 포함한다).
+    const registrySource = analysisResults.phase2 || analysisResults.phase1 || {};
+    const contractSource = analysisResults.phase2 || {};
+    const contractDetails = contractSource.contract_details || {};
+    const registryData = registrySource.registry_data || (window.state && window.state.registry_data) || {};
+    const buildingData = registrySource.building_data || (window.state && window.state.building_data) || null;
+    const marketData = registrySource.market_data || (window.state && window.state.market_data) || null;
+    const registrySummary = registrySource.registry_summary || {};
+    const crossCheckItems = contractSource.cross_check_items || (window.state && window.state.cross_check_items) || {};
+    const finalAnalysis = analysisResults.finalAnalysis || {};
+    const riskAnalysis = finalAnalysis.risk_analysis || {};
+    const insuranceEstimate = finalAnalysis.insurance_estimate || {};
+    const dateInput = document.getElementById('contract-completion-date');
+    const completionDate = (dateInput && dateInput.value) || '';
+
+    const formatAmount = (amount) => {
+      if (amount === null || amount === undefined || amount === '') return '확인 필요';
+      const str = String(amount);
+      if (str.includes(',')) return `${str}원`;
+      const num = parseInt(str, 10);
+      return isNaN(num) ? '확인 필요' : `${num.toLocaleString()}원`;
+    };
+
+    const tenantName = contractDetails.tenant_name || registrySource.tenant_name || '확인 필요';
+    const landlordName = contractDetails.landlord_name || '확인 필요';
+    const landlordRrn = contractDetails.landlord_rrn_prefix
+      ? `${contractDetails.landlord_rrn_prefix}-●●●●●●`
+      : '확인 필요';
+
+    // 1. 임차인·임대인 정보
+    const tenantHtml = `
+      ${reportInfoRow('임차인(사용자)', escapeHtml(tenantName))}
+      ${reportInfoRow('임대인', escapeHtml(landlordName))}
+      ${reportInfoRow('임대인 주민등록번호', escapeHtml(landlordRrn))}
+    `;
+
+    // 2. 등기부등본 분석 결과
+    // registrySource.seizure_detected(응답 최상위 필드)는 계약서만 올리는 요청(phase2)에서는
+    // 등기부등본 텍스트 없이 다시 계산돼 압류 이력이 사라질 수 있으므로, Phase 1에서 등기부등본을
+    // 분석하며 저장해둔 registryData.seizure_detected(등기부등본 분석 결과)를 우선 사용한다.
+    const seizureText = registryData.seizure_detected ? '⚠ 압류·가압류 이력 있음' : '✅ 압류·가압류 이력 없음';
+    const maxClaimText = riskAnalysis.max_claim_display ||
+      (registryData.max_claim_amount ? `${Number(registryData.max_claim_amount).toLocaleString()}만원` : '확인 필요');
+    const registryRiskItems = Array.isArray(registrySource.risk_items) && registrySource.risk_items.length > 0
+      ? `<ul style="margin: 8px 0 0 0; padding-left: 20px; font-size: 13.5px; color: #4B5563; line-height: 1.8;">${registrySource.risk_items.map(item => `<li>${escapeHtml(typeof item === 'string' ? item : JSON.stringify(item))}</li>`).join('')}</ul>`
+      : '<p style="margin: 8px 0 0 0; font-size: 13.5px; color: #6B7280;">특이 위험 요인이 발견되지 않았습니다.</p>';
+    const registryHtml = `
+      ${reportInfoRow('근저당권(채권최고액)', maxClaimText)}
+      ${reportInfoRow('압류·가압류 여부', seizureText)}
+      ${reportInfoRow('권리관계 분석(을구)', escapeHtml(registrySummary.eul_summary || '확인 필요'))}
+      ${reportInfoRow('소유자 정보(갑구)', escapeHtml(registrySummary.gap_summary || '확인 필요'))}
+      ${reportInfoRow('종합 위험도', escapeHtml(registrySource.risk_level || '확인 필요'))}
+      <div style="margin-top: 12px;">
+        <div style="font-size: 13px; font-weight: 700; color: #374151;">AI 판단 결과 (위험 요인)</div>
+        ${registryRiskItems}
+      </div>
+    `;
+
+    // 3. 건물 리포트
+    const violationText = buildingData
+      ? (buildingData.is_violation_building ? '⚠ 위반건축물로 등재됨' : '✅ 위반건축물 아님')
+      : '확인 필요';
+    let priceText = '확인 필요';
+    if (marketData && marketData.detail) {
+      priceText = marketData.detail;
+    } else if (riskAnalysis.market_price_display) {
+      priceText = riskAnalysis.market_price_display;
+    } else if (marketData && marketData.market_price) {
+      priceText = `${Number(marketData.market_price).toLocaleString()}만원` + (marketData.transaction_date ? ` (${marketData.transaction_date} 거래)` : '');
+    }
+    const buildingAddress = registryData.address || contractDetails.address || '확인 필요';
+    const buildingHtml = `
+      ${reportInfoRow('건물 주소', escapeHtml(buildingAddress))}
+      ${reportInfoRow('위반건축물 여부', violationText)}
+      ${reportInfoRow('최근 실거래가', priceText)}
+    `;
+
+    // 4. 계약 한눈에 보기
+    let periodValue = '확인 필요';
+    if (contractDetails.period_start && contractDetails.period_end) {
+      periodValue = `${contractDetails.period_start} ~ ${contractDetails.period_end}`;
+    }
+    const overviewHtml = `
+      ${reportInfoRow('보증금', formatAmount(contractDetails.deposit))}
+      ${reportInfoRow('월세', contractDetails.monthly_rent === '0' ? '없음 (전세)' : formatAmount(contractDetails.monthly_rent))}
+      ${reportInfoRow('계약기간', escapeHtml(periodValue))}
+      ${reportInfoRow('주소', escapeHtml(contractDetails.address || registryData.address || '확인 필요'))}
+      ${reportInfoRow('임대인', escapeHtml(contractDetails.landlord_name || '확인 필요'))}
+      ${reportInfoRow('임차인', escapeHtml(tenantName))}
+    `;
+
+    // 5-a. 교차검증 결과
+    const ownerStatus = (crossCheckItems.owner && crossCheckItems.owner.status) || '비교불가';
+    const rrnStatus = (crossCheckItems.rrn && crossCheckItems.rrn.status) || '비교불가';
+    const addressStatus = (crossCheckItems.address && crossCheckItems.address.status) || '비교불가';
+    const crossCheckHtml = `
+      <p style="font-size: 13.5px; color: #4B5563; margin: 0 0 12px 0; line-height: 1.7;">${escapeHtml(contractSource.cross_check_result || '교차검증 결과가 없습니다.')}</p>
+      ${reportInfoRow('임대인 일치 여부', escapeHtml(ownerStatus))}
+      ${reportInfoRow('주민등록번호 앞자리 일치 여부', escapeHtml(rrnStatus))}
+      ${reportInfoRow('주소 일치 여부', escapeHtml(addressStatus))}
+    `;
+
+    // 5-b. 특약사항 검토
+    const clauseRisks = contractSource.clause_risks || [];
+    const clauseEntries = Array.isArray(clauseRisks)
+      ? clauseRisks.map(risk => {
+          const clauseText = typeof risk === 'string' ? risk : (risk.clause || '');
+          const reason = typeof risk === 'string' ? '' : (risk.reason || '');
+          if (!clauseText) return '';
+          return `
+            <div style="padding: 10px 0; border-bottom: 1px solid #F3F4F6;">
+              <div style="font-size: 13.5px; font-weight: 700; color: #1F2937;">⚠ ${escapeHtml(clauseText)}</div>
+              ${reason ? `<div style="font-size: 13px; color: #6B7280; margin-top: 4px;">${escapeHtml(reason)}</div>` : ''}
+            </div>
+          `;
+        }).filter(Boolean).join('')
+      : '';
+    const clauseHtml = clauseEntries || '<p style="font-size: 13.5px; color: #16A34A; margin: 0;">✓ 위험한 특약 조항이 발견되지 않았습니다.</p>';
+
+    // 5-c. 전세가율 및 위험도 분석
+    const jeonseHtml = `
+      ${reportInfoRow('전세가율', (riskAnalysis.jeonse_ratio !== undefined && riskAnalysis.jeonse_ratio !== null) ? `${Number(riskAnalysis.jeonse_ratio).toFixed(1)}% (${riskAnalysis.jeonse_level || '확인 필요'})` : '확인 필요')}
+      ${reportInfoRow('보증금 회수 위험비율', (riskAnalysis.risk_ratio !== undefined && riskAnalysis.risk_ratio !== null) ? `${Number(riskAnalysis.risk_ratio).toFixed(1)}% (${riskAnalysis.risk_level || '확인 필요'})` : '확인 필요')}
+      ${riskAnalysis.detail ? `<p style="font-size: 13px; color: #6B7280; margin: 10px 0 0 0; white-space: pre-line;">${escapeHtml(riskAnalysis.detail)}</p>` : ''}
+    `;
+
+    // 5-d. 보증보험 가입 가능성 예상
+    const insuranceConfirmed = Array.isArray(insuranceEstimate.confirmed) ? insuranceEstimate.confirmed : [];
+    const insuranceNeedsCheck = Array.isArray(insuranceEstimate.needs_check) ? insuranceEstimate.needs_check : [];
+    const insuranceHtml = `
+      ${reportInfoRow('가입 가능성', escapeHtml(insuranceEstimate.level || '확인 필요'))}
+      ${insuranceConfirmed.length > 0 ? `<div style="margin-top: 10px;"><div style="font-size: 13px; font-weight: 700; color: #374151;">확인된 사실</div><ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 13px; color: #4B5563; line-height: 1.8;">${insuranceConfirmed.map(t => `<li>${escapeHtml(t)}</li>`).join('')}</ul></div>` : ''}
+      ${insuranceNeedsCheck.length > 0 ? `<div style="margin-top: 10px;"><div style="font-size: 13px; font-weight: 700; color: #374151;">추가 확인이 필요한 사항</div><ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 13px; color: #4B5563; line-height: 1.8;">${insuranceNeedsCheck.map(t => `<li>${escapeHtml(t)}</li>`).join('')}</ul></div>` : ''}
+      <p style="font-size: 12px; color: #9CA3AF; margin-top: 12px;">${escapeHtml(insuranceEstimate.disclaimer || '이 판정은 참고용이며, 실제 보험 가입 가능 여부는 보증기관의 심사 결과에 따라 달라질 수 있습니다.')}</p>
+    `;
+
+    const contractAnalysisHtml = `
+      <h4 style="font-size: 14px; font-weight: 800; color: #1F2937; margin: 0 0 8px 0;">교차 검증 결과</h4>
+      ${crossCheckHtml}
+      <div style="height: 1px; background: #F3F4F6; margin: 16px 0;"></div>
+      <h4 style="font-size: 14px; font-weight: 800; color: #1F2937; margin: 0 0 8px 0;">특약사항 검토</h4>
+      ${clauseHtml}
+      <div style="height: 1px; background: #F3F4F6; margin: 16px 0;"></div>
+      <h4 style="font-size: 14px; font-weight: 800; color: #1F2937; margin: 0 0 8px 0;">전세가율 및 위험도 분석</h4>
+      ${jeonseHtml}
+      <div style="height: 1px; background: #F3F4F6; margin: 16px 0;"></div>
+      <h4 style="font-size: 14px; font-weight: 800; color: #1F2937; margin: 0 0 8px 0;">전세보증금 반환보증 가입 가능성 예상</h4>
+      ${insuranceHtml}
+    `;
+
+    // 6. 계약 완료 정보
+    const completionHtml = reportInfoRow('계약 완료 날짜', escapeHtml(completionDate || '확인 필요'));
+
+    // 7. AI 종합 계약 의견 — 지금까지의 등기부등본·건물·계약서 분석 결과를 바탕으로 LLM이
+    // 생성한 문장(확인된 사실 → 주의사항 → 다음 행동 순, generate_final_opinion())을 줄글 그대로 보여준다.
+    const opinionHtml = `
+      <p style="font-size: 14px; color: #1F2937; margin: 0; line-height: 1.9; white-space: pre-line;">${escapeHtml(finalAnalysis.final_opinion || 'AI 종합 의견이 아직 생성되지 않았습니다. Step 5(최종 분석)를 먼저 완료해주세요.')}</p>
+    `;
+
+    previewEl.innerHTML = `
+      <div id="report-print-area">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <div style="font-size: 13px; color: #6B7280; font-weight: 700;">계약할래말래 · 계약 리포트</div>
+          <div style="font-size: 12px; color: #9CA3AF; margin-top: 2px;">발급일: ${escapeHtml(new Date().toLocaleDateString('ko-KR'))}</div>
+        </div>
+        ${reportSectionCard('👤', '1. 임차인·임대인 정보', tenantHtml)}
+        ${reportSectionCard('🏠', '2. 등기부등본 분석 결과', registryHtml)}
+        ${reportSectionCard('🏢', '3. 건물 리포트', buildingHtml)}
+        ${reportSectionCard('📄', '4. 계약 한눈에 보기', overviewHtml)}
+        ${reportSectionCard('🔍', '5. 계약서 분석 결과', contractAnalysisHtml)}
+        ${reportSectionCard('📅', '6. 계약 완료 정보', completionHtml)}
+        ${reportSectionCard('🤖', '7. AI 종합 계약 의견', opinionHtml)}
+      </div>
+    `;
   }
 
   async function uploadAndAnalyzeContract() {
@@ -2594,6 +2887,15 @@
 
     // 분석 결과 저장 (Phase 2)
     analysisResults.phase2 = data;
+
+    // Phase 3 체크리스트(전세보증금 반환보증 "앞단계에서 확인된 내용" 등)가 참조하는 전역 상태 갱신.
+    // renderAnalyzeResult()와 별개의 렌더링 경로라 이 갱신이 빠지면 계약서 업로드 전(등기부등본만
+    // 있던 시점)의 stale한 cross_check_items가 체크리스트 화면에 그대로 남는다.
+    window.state = window.state || {};
+    if (data.registry_data) window.state.registry_data = data.registry_data;
+    if (data.building_data) window.state.building_data = data.building_data;
+    if (data.market_data) window.state.market_data = data.market_data;
+    if (data.cross_check_items) window.state.cross_check_items = data.cross_check_items;
   }
 
   // Step 4용: 계약서 요약과 특약사항만 렌더링 (교차검증/최종분석 제외)
@@ -2660,6 +2962,18 @@
   function renderFinalAnalysis(data) {
     data = data || {};
     const riskAnalysis = data.risk_analysis || {};
+
+    // Phase 3 체크리스트(전세보증금 반환보증 요약·상태·확인사항)가 참조하는 전역 상태 갱신
+    window.state = window.state || {};
+    window.state.risk_analysis = riskAnalysis;
+    window.state.insurance_estimate = data.insurance_estimate || {};
+    window.state.final_opinion = data.final_opinion || "";
+
+    // Phase 3 패널이 이미 열려 있는 상태라면(뒤로가기 등) 즉시 반영
+    const phase3Panel = document.getElementById('phase-3-panel');
+    if (phase3Panel && !phase3Panel.classList.contains('hidden')) {
+      renderChecklistGuide('phase3-');
+    }
 
     // 1. 위험도 게이지 (메인) - 위험비율 기준
     const riskRatio = riskAnalysis.risk_ratio;
@@ -3188,9 +3502,6 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // 앱 초기화 시 용어사전 로드 (이미 상단에 정의된 함수 사용)
-  loadGlossary();
-
   // Step 6 진입 시 체크리스트 렌더링
   const step6Next = document.getElementById('step-6-next-btn');
   if (step6Next) {
@@ -3242,13 +3553,19 @@ function renderFilingCards(prefix = '') {
   const filingCards = document.getElementById(prefix + 'filing-cards');
   if (!filingCards) return;
 
-  // 전역 state에서 계약 데이터 가져오기
-  const contract_data = (window.state && window.state.contract_data) || {};
-  const deposit_amount = contract_data.deposit_amount || 0; // 만원 단위
-  const monthly_rent = contract_data.monthly_rent || 0; // 만원 단위
+  // 계약서 분석 결과(contract_details, 원 단위 raw 문자열)에서 보증금·월세를 가져온다.
+  // window.state.contract_data는 AnalyzeResponse에 포함되지 않아 항상 비어있으므로 사용하지 않는다.
+  const phase2Result = window.analysisResults && window.analysisResults.phase2;
+  const contractDetails = (phase2Result && phase2Result.contract_details) || {};
+  const parseWon = (raw) => {
+    const num = parseInt(String(raw || '0').replace(/,/g, ''), 10);
+    return isNaN(num) ? 0 : num;
+  };
+  const deposit_amount_won = parseWon(contractDetails.deposit); // 원 단위
+  const monthly_rent_won = parseWon(contractDetails.monthly_rent); // 원 단위
 
-  // 신고 대상 여부 판단: 보증금 6천만원 초과 또는 월세 30만원 초과
-  const isFilingTarget = deposit_amount > 6000 || monthly_rent > 30;
+  // 신고 대상 여부 판단: 보증금 6천만원 이상 또는 월세 30만원 초과
+  const isFilingTarget = deposit_amount_won >= 60000000 || monthly_rent_won > 300000;
 
   if (isFilingTarget) {
     // 신고 대상
@@ -3421,9 +3738,11 @@ function renderCrossCheckSummary(prefix = '') {
   }
 
   // 근저당권
+  // registry_data.max_claim_amount는 이미 "만원" 단위로 저장돼 있으므로(등기부등본 분석 결과 그대로),
+  // 여기서 또 10000으로 나누면 자릿수가 틀어진다. 다른 화면(계약서 리포트 등)과 동일하게 만원 단위로 표시한다.
   const maxClaimAmount = registry_data.max_claim_amount || 0;
   if (maxClaimAmount > 0) {
-    items.push({ icon: '⚠️', text: `등기부등본상 근저당권이 확인되었습니다 (채권최고액: ${(maxClaimAmount / 10000).toFixed(0)}억원)`, type: 'warn' });
+    items.push({ icon: '⚠️', text: `등기부등본상 근저당권이 확인되었습니다 (채권최고액: ${Number(maxClaimAmount).toLocaleString()}만원)`, type: 'warn' });
   } else {
     items.push({ icon: '✅', text: '등기부등본상 근저당권은 확인되지 않았습니다', type: 'safe' });
   }

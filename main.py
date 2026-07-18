@@ -234,7 +234,9 @@ async def analyze_contract(
     low_conf_fields = []
     registry_ocr = None
     contract_ocr = None
-    registry_summary = None
+    # registry_summary(표제부/갑구/을구 LLM 요약)는 등기부등본이 이번 요청에 없으면(=계약서만 올린
+    # phase2 호출) None으로 초기화되므로, state에 저장해둔 이전 phase1 결과를 폴백으로 사용한다.
+    registry_summary = state.get("registry_summary")
     contract_details = None  # 계약서 핵심 정보 저장용
 
     # 등기부등본에서 추출한 정보 (registry_data 구성용)
@@ -383,6 +385,8 @@ async def analyze_contract(
 
         # 등기부등본 LLM 요약 생성
         registry_summary = summarize_registry_ocr(registry_result["ocr_result"]["full_text"])
+        # state에도 저장해, 계약서만 올리는 후속 요청(phase2)에서도 갑구/을구 요약을 재사용할 수 있게 한다
+        state["registry_summary"] = registry_summary
 
         # LLM이 정규식보다 더 나은 결과를 냈으면 교체
         if registry_summary:
@@ -486,6 +490,7 @@ async def analyze_contract(
             "move_in_date": None,
             "balance_date": None,  # 잔금 지급일
             "landlord_name": None,
+            "landlord_rrn_prefix": None,  # 임대인 주민등록번호 앞자리 (교차검증용으로 추출된 값 재사용)
             "tenant_name": None,
             "special_terms_count": 0,
             "brokerage_fee": None
@@ -690,10 +695,14 @@ async def analyze_contract(
 
             print(f"  ✅ GPT Vision 계약서 정보 추출 완료")
 
-            # contract_details에도 바로 반영 (GPT Vision 우선)
-            if vision_contract_result.get("deposit"):
+            # contract_details에도 반영하되, 보증금은 정규식으로 이미 읽어온 값이 있으면 그걸 우선한다.
+            # GPT Vision은 이미지 재판독 과정에서 큰 자릿수 숫자의 0을 하나 빠뜨리는 경우가 있어
+            # (예: 500,000,000 → 50000000), 정규식 결과가 없을 때만 폴백으로 사용한다.
+            if vision_contract_result.get("deposit") and not contract_details.get("deposit"):
                 contract_details["deposit"] = vision_contract_result.get("deposit")
-                print(f"  💰 보증금 (GPT Vision): {vision_contract_result.get('deposit')}원")
+                print(f"  💰 보증금 (GPT Vision, 정규식 결과 없어 폴백 사용): {vision_contract_result.get('deposit')}원")
+            elif vision_contract_result.get("deposit"):
+                print(f"  💰 보증금 (GPT Vision): {vision_contract_result.get('deposit')}원 — 정규식 추출값({contract_details.get('deposit')}원)을 우선 사용해 무시함")
 
             if vision_contract_result.get("balance_date"):
                 contract_details["balance_date"] = vision_contract_result.get("balance_date")
@@ -908,6 +917,10 @@ async def analyze_contract(
                 contract_details["landlord_name"] = result.get("landlord_name")
                 print(f"[DEBUG] main.py - contract_details 업데이트: landlord_name = {result.get('landlord_name')}")
 
+            if result.get("landlord_rrn_prefix"):
+                contract_details["landlord_rrn_prefix"] = result.get("landlord_rrn_prefix")
+                print(f"[DEBUG] main.py - contract_details 업데이트: landlord_rrn_prefix = {result.get('landlord_rrn_prefix')}")
+
             if result.get("tenant_name"):
                 contract_details["tenant_name"] = result.get("tenant_name")
                 print(f"[DEBUG] main.py - contract_details 업데이트: tenant_name = {result.get('tenant_name')}")
@@ -937,27 +950,24 @@ async def analyze_contract(
         if contract_file is not None and contract_details:
             print(f"\n[DEBUG] main.py - contract_data 구성 시작")
 
-            # 보증금: nodes.py의 summarize_contract()에서 저장한 값을 우선 사용
-            # graph.invoke() 후 state에 반영되었으므로 state에서 가져옴
-            deposit_amount = state.get("deposit_amount")
-            print(f"[DEBUG] main.py - state.get('deposit_amount'): {deposit_amount}")
+            # 보증금: main.py가 OCR 원문에서 정규식으로 직접 추출한 값(계약서 요약 카드에 보이는 값과 동일)을
+            # 항상 우선 사용한다. nodes.py의 LLM 요약은 큰 자릿수 숫자를 옮겨 적다가 0을 빠뜨리는 경우가
+            # 있어 신뢰할 수 없으므로, 정규식 추출값이 없을 때만 폴백으로 사용한다.
+            deposit_raw = (contract_details.get("deposit") or "").replace(",", "")
+            print(f"[DEBUG] main.py - contract_details.get('deposit'): {contract_details.get('deposit')}")
+            print(f"[DEBUG] main.py - deposit_raw (콤마 제거): {deposit_raw}")
 
-            # nodes.py에서 저장한 값이 없으면 main.py에서 직접 추출한 값 사용
-            if deposit_amount is None or deposit_amount == 0.0:
-                deposit_raw = (contract_details.get("deposit") or "").replace(",", "")
-                print(f"[DEBUG] main.py - contract_details.get('deposit'): {contract_details.get('deposit')}")
-                print(f"[DEBUG] main.py - deposit_raw (콤마 제거): {deposit_raw}")
-
-                if deposit_raw and deposit_raw.isdigit():
-                    deposit_amount = float(deposit_raw) / 10000  # 원 → 만원 (market_price·max_claim_amount와 단위 통일)
-                    print(f"[INFO] contract_data - main.py에서 추출한 보증금 사용: {deposit_amount}만원")
-                    # state에도 저장
-                    state["deposit_amount"] = deposit_amount
-                else:
-                    print(f"[WARNING] main.py - deposit_raw가 비어있거나 숫자가 아님: '{deposit_raw}' → deposit_amount는 0.0으로 설정")
-                    deposit_amount = 0.0
+            if deposit_raw and deposit_raw.isdigit():
+                deposit_amount = float(deposit_raw) / 10000  # 원 → 만원 (market_price·max_claim_amount와 단위 통일)
+                print(f"[INFO] contract_data - main.py 정규식 추출 보증금 사용: {deposit_amount}만원")
+                # state에도 반영해 이후 단계(전세가율/위험비율)가 동일한 값을 재사용하도록 한다
+                state["deposit_amount"] = deposit_amount
             else:
-                print(f"[INFO] contract_data - state에서 가져온 보증금 사용: {deposit_amount}만원")
+                # 정규식으로 못 뽑았을 때만 nodes.py의 LLM 파싱 값을 폴백으로 사용
+                deposit_amount = state.get("deposit_amount")
+                print(f"[WARNING] main.py - deposit_raw가 비어있거나 숫자가 아님: '{deposit_raw}' → state의 deposit_amount 폴백 사용: {deposit_amount}")
+                if deposit_amount is None:
+                    deposit_amount = 0.0
 
             period_start = contract_details.get("period_start")
             period_end = contract_details.get("period_end")
@@ -967,7 +977,7 @@ async def analyze_contract(
                 "deposit_amount": deposit_amount,
                 "contract_period": contract_period,
                 "landlord_name": contract_details.get("landlord_name"),
-                "landlord_rrn_prefix": None,  # 주민등록번호 앞자리 추출 로직 미구현
+                "landlord_rrn_prefix": state.get("landlord_rrn_prefix") or None,
             }
             print(f"\n[완료] contract_data 구성:")
             print(f"  - deposit_amount: {state['contract_data']['deposit_amount']}")
@@ -975,48 +985,13 @@ async def analyze_contract(
             print(f"  - landlord_name: {state['contract_data']['landlord_name']}")
             print(f"  - landlord_rrn_prefix: {state['contract_data']['landlord_rrn_prefix']}\n")
 
-            # ========== 계약서 주소로 실거래가 조회 (전세가율·위험비율 계산용) ==========
-            # 계약서에서 추출한 주소로 국토부 실거래가 API 호출
-            contract_address = contract_details.get("address")
-            if contract_address:
-                print("\n" + "=" * 80)
-                print("[계약서 주소 기준 실거래가 조회 - 전세가율/위험비율 계산용]")
-                print("=" * 80)
-                print(f"[실거래가 조회] 계약서 주소: {contract_address}")
-
-                try:
-                    contract_trade_result = fetch_recent_market_price(contract_address)
-                    if contract_trade_result is None:
-                        print("⚠️  계약서 주소 실거래가 조회 실패: 최근 매매 실거래가를 조회할 수 없습니다")
-                        print("    → 전세가율/위험비율 계산이 불가능합니다.")
-                        # market_data를 None으로 유지 (등기부등본에서 조회한 값이 있어도 계약서 주소 우선)
-                        state["market_data"] = None
-                    else:
-                        contract_market_price = contract_trade_result["market_price"]
-                        contract_transaction_date = contract_trade_result["transaction_date"]
-
-                        # 가격을 읽기 쉬운 한국어 형식으로 변환
-                        price_formatted = format_price_in_korean(contract_market_price)
-                        # 월에서 앞의 0 제거 (07월 → 7월)
-                        year = contract_transaction_date[:4]
-                        month = str(int(contract_transaction_date[4:6]))  # 07 → 7
-
-                        # 계약서 주소 실거래가로 market_data 갱신 (전세가율/위험비율 계산에 사용)
-                        state["market_data"] = {
-                            "market_price": contract_market_price,  # 만원 단위
-                            "transaction_date": contract_transaction_date,  # YYYYMM
-                            "detail": f"{price_formatted}<br>({year}년 {month}월 거래)",
-                            "source": "contract"  # 어느 주소로 조회했는지 표시
-                        }
-                        print(f"✓ 계약서 주소 실거래가 저장 완료: {state['market_data']}")
-                        print(f"    → 이 시세로 전세가율/위험비율을 계산합니다.")
-                except Exception as e:
-                    print(f"⚠️  계약서 주소 실거래가 조회 실패: {e}")
-                    state["market_data"] = None
-
-                print("=" * 80 + "\n")
-            else:
-                print("\n⚠️ 계약서에서 주소를 추출하지 못해 실거래가를 조회할 수 없습니다.\n")
+            # ========== 실거래가는 등기부등본 주소 기준으로 일관되게 사용 ==========
+            # 등기부등본 주소가 곧 지금 계약하려는 부동산 주소이므로, Phase 1(등기부등본 업로드)
+            # 시점에 조회해 state["market_data"]에 저장해 둔 값을 그대로 재사용한다.
+            # (CLAUDE.md v3: "API를 다시 호출하지 않고 재사용해서 위험도를 계산한다")
+            # 예전에는 여기서 계약서 주소로 실거래가를 다시 조회해 market_data를 덮어썼는데,
+            # 등기부등본 주소와 계약서 주소의 표기 차이(동/호수, 번지 형식 등)로 국토부 API가
+            # 서로 다른 거래를 매칭해 건물 리포트와 위험도 계산에 다른 시세가 쓰이는 문제가 있어 제거했다.
 
         return AnalyzeResponse(
             risk_level=result.get("risk_level", ""),
@@ -1381,8 +1356,9 @@ async def perform_final_analysis():
         "deposit_display": deposit_kr,
         "max_claim_display": max_claim_kr,
         "market_price_display": market_kr,
+        # 전세가율은 카드 상단의 "전세가율 상세" 영역(jeonse-ratio-percentage/formula)에서 이미
+        # 표시하므로, 여기 detail에는 중복되지 않도록 위험비율 계산식만 담는다.
         "detail": (
-            f"전세가율\n{jeonse_ratio:.1f}%\n(보증금 {deposit_kr} ÷ 시세 {market_kr})\n\n"
             f"위험비율\n{risk_ratio:.1f}%\n(보증금 {deposit_kr} + 채권최고액 {max_claim_kr}) ÷ 시세 {market_kr}"
             if jeonse_ratio is not None and risk_ratio is not None
             else "실거래가 또는 계약서 보증금 정보가 없어 전세가율·위험비율을 계산할 수 없습니다."
