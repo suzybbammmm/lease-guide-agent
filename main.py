@@ -310,6 +310,13 @@ async def analyze_contract(
                     addr = addr_match.group(1).strip()
                     print(f"  → 정제 3단계 (시도명부터): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 3단계: {addr}")
 
+                # 추가 정제 3-1: 줄바꿈 제거 및 공백 정규화 (OCR 줄바꿈 문제 해결)
+                addr_before = addr
+                addr = addr.replace('\n', ' ').replace('\r', ' ')  # 줄바꿈을 공백으로
+                addr = re.sub(r'\s+', ' ', addr)  # 여러 공백을 하나로
+                if addr != addr_before:
+                    print(f"  → 정제 3-1단계 (줄바꿈 제거): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 3-1단계: {addr}")
+
                 # 추가 정제 4: 주소 끝 정리
                 addr_before = addr
 
@@ -338,7 +345,12 @@ async def analyze_contract(
 
                 # 4-3. 도로명주소 패턴: "번길 숫자" 또는 "로 숫자" 이후 모든 내용 제거
                 # 예: "부산 대학로50번길 67" → 67까지만, "강남대로 123" → 123까지만
-                road_address_match = re.search(r'(.+?(?:로|길)\s*\d+(?:-\d+)?)', addr)
+                # 패턴 1: "로/길" + 숫자 + "번길" + 번지 (예: "대학로50번길 67")
+                # 패턴 2: "로/길" + 번지 (예: "강남대로 123")
+                road_address_match = re.search(r'(.+?(?:로|길)\s*\d+번길\s*\d+(?:-\d+)?)', addr)
+                if not road_address_match:
+                    road_address_match = re.search(r'(.+?(?:로|길)\s*\d+(?:-\d+)?)', addr)
+
                 if road_address_match:
                     addr = road_address_match.group(1).strip()
                     print(f"  → 정제 4-3단계 (도로명 번지까지): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4-3단계: {addr}")
