@@ -404,10 +404,14 @@
 
     let priceText = "분석 후 표시됩니다";
     if (marketData && marketData.detail) {
-      // 형식 변경: "1억 7,300만원<br>(2026년 7월 거래)" → "1억 7,300만원<br>2026년 7월 거래"
-      // 1. 괄호 제거
-      let detailFormatted = marketData.detail.replace(/[()]/g, '');
-      // 2. 출처 정보 추가 - 오른쪽 아래 정렬
+      // 형식 변경: "7억<br>9,700만원<br>(2026년 7월 거래)" → "7억 9,700만원<br>2026년 7월 거래"
+      // 1. 금액 부분의 <br> 제거 (억 뒤의 줄바꿈을 공백으로)
+      // 2. 괄호 제거
+      let detailFormatted = marketData.detail
+        .replace(/억<br>/g, '억 ')  // "7억<br>9,700만원" → "7억 9,700만원"
+        .replace(/[()]/g, '');  // "(2026년 7월 거래)" → "2026년 7월 거래"
+
+      // 3. 출처 정보 추가 - 오른쪽 아래 정렬
       priceText = `${detailFormatted}<br><br><small style="color: #6B7280; font-size: 11px; display: block; width: 100%; text-align: right; margin-top: 8px;">출처: 국토교통부 실거래가 공개시스템</small>`;
     } else if (registryData.address) {
       // 주소는 확인됐지만 국토부 실거래가 API 조회에 실패한 경우 (market_data === null)
