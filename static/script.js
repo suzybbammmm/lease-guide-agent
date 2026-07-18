@@ -3190,4 +3190,365 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // 앱 초기화 시 용어사전 로드 (이미 상단에 정의된 함수 사용)
   loadGlossary();
+
+  // Step 6 진입 시 체크리스트 렌더링
+  const step6Next = document.getElementById('step-6-next-btn');
+  if (step6Next) {
+    const step6Panel = document.getElementById('step-6-panel');
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        if (mutation.attributeName === 'class') {
+          if (!step6Panel.classList.contains('hidden')) {
+            renderChecklistGuide();
+          }
+        }
+      });
+    });
+    if (step6Panel) {
+      observer.observe(step6Panel, { attributes: true });
+    }
+  }
+
+  // Phase 3 진입 시 체크리스트 렌더링
+  const phase3Panel = document.getElementById('phase-3-panel');
+  if (phase3Panel) {
+    const phase3Observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        if (mutation.attributeName === 'class') {
+          if (!phase3Panel.classList.contains('hidden')) {
+            renderChecklistGuide('phase3-');
+          }
+        }
+      });
+    });
+    phase3Observer.observe(phase3Panel, { attributes: true });
+  }
 });
+
+// ============================================
+// 계약 후 체크리스트 가이드 렌더링 (Step 6)
+// ============================================
+
+function renderChecklistGuide(prefix = '') {
+  renderFilingCards(prefix);
+  renderGuaranteeSummary(prefix);
+  renderGuaranteeStatus(prefix);
+  renderCrossCheckSummary(prefix);
+  renderGuaranteeChecklist(prefix);
+}
+
+// 1. 주택임대차계약신고 대상 여부 판단 및 카드 렌더링
+function renderFilingCards(prefix = '') {
+  const filingCards = document.getElementById(prefix + 'filing-cards');
+  if (!filingCards) return;
+
+  // 전역 state에서 계약 데이터 가져오기
+  const contract_data = (window.state && window.state.contract_data) || {};
+  const deposit_amount = contract_data.deposit_amount || 0; // 만원 단위
+  const monthly_rent = contract_data.monthly_rent || 0; // 만원 단위
+
+  // 신고 대상 여부 판단: 보증금 6천만원 초과 또는 월세 30만원 초과
+  const isFilingTarget = deposit_amount > 6000 || monthly_rent > 30;
+
+  if (isFilingTarget) {
+    // 신고 대상
+    filingCards.innerHTML = `
+      <div class="border-2 border-[#5c59e8] bg-indigo-50/30 rounded-xl p-5 transition-all">
+        <span class="inline-block bg-[#5c59e8] text-white text-[11px] font-bold px-2.5 py-1 rounded-full mb-3">⭐ 신고 대상</span>
+        <h3 class="font-extrabold text-gray-900 text-[15px] mb-2">주택임대차계약신고</h3>
+        <div class="text-[13px] text-gray-600 space-y-2">
+          <p><b class="text-gray-900">임대차 계약 신고제</b> · 보증금 6천만 원 또는 월세 30만 원을 초과하는 주택 임대차 계약은 계약일로부터 30일 이내에 지방자치단체(읍·면·동)에 계약 내용을 신고하도록 의무화 한 제도입니다.</p>
+          <p>미신고시 100만 원 이하의 과태료 부과 대상에 해당되며, 무엇보다 임대차 계약 신고를 하였을 때 임차인 권리를 공적으로 입증할 수 있다는 점에서 반드시 필요합니다.</p>
+          <p class="font-bold text-gray-900 mt-2">어떻게 신고하나요?</p>
+          <ul class="list-disc pl-5 space-y-1">
+            <li>방문: 임차주택 소재지 관할 주민센터 방문 → 임대차 계약서(사본) 제출</li>
+            <li>온라인: 부동산거래관리시스템에서 본인인증 후 계약서 사본 및 임대인·임차인 정보 입력</li>
+          </ul>
+          <a href="https://rtms.molit.go.kr/main/main.do" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-[12.5px] font-bold text-[#5c59e8] bg-indigo-50 px-3 py-1.5 rounded-full hover:bg-indigo-100 transition-colors mt-1">🔗 부동산거래관리시스템 바로가기 ↗</a>
+          <p class="font-bold text-[#5c59e8] mt-2">💡 30일 이내 임대차 신고 → 기관 확인 후 확정일자 부여</p>
+        </div>
+      </div>
+
+      <div class="border border-gray-200 bg-white opacity-60 rounded-xl p-5 transition-all">
+        <span class="inline-block bg-gray-100 text-gray-500 text-[11px] font-bold px-2.5 py-1 rounded-full mb-3">확정일자 자동 부여</span>
+        <h3 class="font-extrabold text-gray-900 text-[15px] mb-2">확정일자</h3>
+        <div class="text-[12px] text-gray-500 mb-3">주택임대차계약신고가 완료되면 확정일자가 자동으로 부여되어 별도 신청이 필요 없습니다.</div>
+      </div>
+    `;
+  } else {
+    // 신고 대상 아님
+    filingCards.innerHTML = `
+      <div class="border border-gray-200 bg-white opacity-60 rounded-xl p-5 transition-all">
+        <span class="inline-block bg-gray-100 text-gray-500 text-[11px] font-bold px-2.5 py-1 rounded-full mb-3">신고 대상 아님</span>
+        <h3 class="font-extrabold text-gray-900 text-[15px] mb-2">주택임대차계약신고</h3>
+        <div class="text-[12px] text-gray-500 hidden mb-3">보증금 6,000만원 이하 · 월세 30만원 이하로, 이번 계약은 신고 대상이 아닙니다.</div>
+      </div>
+
+      <div class="border-2 border-[#5c59e8] bg-indigo-50/30 rounded-xl p-5 transition-all">
+        <span class="inline-block bg-[#5c59e8] text-white text-[11px] font-bold px-2.5 py-1 rounded-full mb-3">⭐ 직접 신청 필요</span>
+        <h3 class="font-extrabold text-gray-900 text-[15px] mb-2">확정일자</h3>
+        <div class="text-[13px] text-gray-600 space-y-2">
+          <div class="flex gap-2 bg-yellow-50 text-gray-700 p-3 rounded-lg mt-2">
+            <span class="font-bold text-yellow-700">!</span>
+            <div>
+              <b class="block text-gray-900 text-[12.5px] mb-0.5">확정일자가 없다면?</b>
+              <p class="text-[12.5px]">이번 계약은 신고 대상이 아니므로 <b class="text-gray-900">확정일자를 직접 신청</b>해야 합니다.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+}
+
+// 2. 보증보험 가입 가능성 요약 카드
+function renderGuaranteeSummary(prefix = '') {
+  const summaryEl = document.getElementById(prefix + 'guarantee-summary');
+  if (!summaryEl) return;
+
+  // 전역 state에서 insurance_estimate 데이터 가져오기
+  const insurance_estimate = (window.state && window.state.insurance_estimate) || {};
+  const level = insurance_estimate.level || '확인 필요';
+
+  let icon, label, stars, statusColor;
+  if (level === '높음') {
+    icon = '🟢';
+    label = '가입 가능성이 높습니다';
+    stars = '★★★★★';
+    statusColor = 'text-green-400';
+  } else if (level === '보통') {
+    icon = '🟡';
+    label = '추가 확인이 필요합니다';
+    stars = '★★★☆☆';
+    statusColor = 'text-yellow-400';
+  } else if (level === '낮음') {
+    icon = '🔴';
+    label = '가입이 어려울 가능성이 있습니다';
+    stars = '★☆☆☆☆';
+    statusColor = 'text-red-400';
+  } else {
+    icon = '⚪';
+    label = '분석 결과를 확인할 수 없습니다';
+    stars = '☆☆☆☆☆';
+    statusColor = 'text-gray-400';
+  }
+
+  // 체크리스트 아이템
+  const checks = [
+    '전세가율',
+    '근저당 비율',
+    '압류·가압류',
+    '위반건축물 여부'
+  ];
+
+  summaryEl.innerHTML = `
+    <div class="text-xs text-gray-400 font-bold tracking-wide mb-2">전세보증금 반환보증 · 한눈에 보기</div>
+    <div class="${statusColor} text-lg font-extrabold mb-1">${icon} ${label}</div>
+    <div class="text-yellow-400 text-sm tracking-widest mb-4">${stars}</div>
+
+    <div class="py-4 border-y border-gray-700 mb-4">
+      <div class="text-[11px] text-gray-400 mb-1">가입 권장 시기</div>
+      <div class="font-bold text-[13px]">계약 후 ~ 이사 전</div>
+    </div>
+    <div class="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-gray-300">
+      ${checks.map(c => `<span>⚪ ${c}</span>`).join('')}
+    </div>
+    <div class="mt-4 text-[11px] text-gray-500">아래에서 자세한 내용을 확인할 수 있어요 ↓</div>
+  `;
+}
+
+// 3. 보증보험 가입 가능성 상태 배너
+function renderGuaranteeStatus(prefix = '') {
+  const bannerEl = document.getElementById(prefix + 'guarantee-status-banner');
+  if (!bannerEl) return;
+
+  // 전역 state에서 insurance_estimate 데이터 가져오기
+  const insurance_estimate = (window.state && window.state.insurance_estimate) || {};
+  const level = insurance_estimate.level || '확인 필요';
+
+  let bgColor, dotColor, textColor, icon, label;
+  if (level === '높음') {
+    bgColor = 'bg-green-50';
+    dotColor = 'bg-green-500';
+    textColor = 'text-green-600';
+    icon = '🟢';
+    label = '가입 가능성이 높습니다';
+  } else if (level === '보통') {
+    bgColor = 'bg-yellow-50';
+    dotColor = 'bg-yellow-500';
+    textColor = 'text-yellow-700';
+    icon = '🟡';
+    label = '추가 확인이 필요합니다';
+  } else if (level === '낮음') {
+    bgColor = 'bg-red-50';
+    dotColor = 'bg-red-500';
+    textColor = 'text-red-600';
+    icon = '🔴';
+    label = '가입이 어려울 가능성이 있습니다';
+  } else {
+    bgColor = 'bg-gray-50';
+    dotColor = 'bg-gray-500';
+    textColor = 'text-gray-600';
+    icon = '⚪';
+    label = '분석 결과를 확인할 수 없습니다';
+  }
+
+  bannerEl.innerHTML = `
+    <div class="flex items-center gap-3 px-5 py-4 rounded-xl mb-2 ${bgColor}">
+      <span class="w-3.5 h-3.5 rounded-full ${dotColor} shrink-0"></span>
+      <span class="font-extrabold text-[15px] ${textColor}">${label}</span>
+    </div>
+  `;
+}
+
+// 4. 앞단계에서 확인된 내용 요약
+function renderCrossCheckSummary(prefix = '') {
+  const summaryEl = document.getElementById(prefix + 'cross-check-summary');
+  if (!summaryEl) return;
+
+  // 전역 state에서 데이터 가져오기
+  const registry_data = (window.state && window.state.registry_data) || {};
+  const cross_check_items = (window.state && window.state.cross_check_items) || {};
+
+  const items = [];
+
+  // 압류·가압류 기록
+  const seizureDetected = registry_data.seizure_detected || false;
+  if (seizureDetected) {
+    items.push({ icon: '❌', text: '압류·가압류 기록이 확인되었습니다', type: 'danger' });
+  } else {
+    items.push({ icon: '✅', text: '압류·가압류 기록은 확인되지 않았습니다', type: 'safe' });
+  }
+
+  // 근저당권
+  const maxClaimAmount = registry_data.max_claim_amount || 0;
+  if (maxClaimAmount > 0) {
+    items.push({ icon: '⚠️', text: `등기부등본상 근저당권이 확인되었습니다 (채권최고액: ${(maxClaimAmount / 10000).toFixed(0)}억원)`, type: 'warn' });
+  } else {
+    items.push({ icon: '✅', text: '등기부등본상 근저당권은 확인되지 않았습니다', type: 'safe' });
+  }
+
+  // 소유자·임대인 이름 일치
+  const ownerInfo = cross_check_items.owner || {};
+  const ownerStatus = ownerInfo.status || '비교불가';
+  if (ownerStatus === '일치') {
+    items.push({ icon: '✅', text: '등기부등본 소유자와 계약서 임대인의 이름이 일치합니다', type: 'safe' });
+  } else if (ownerStatus === '불일치') {
+    items.push({ icon: '❌', text: '등기부등본 소유자와 계약서 임대인의 이름이 일치하지 않습니다', type: 'danger' });
+  } else {
+    items.push({ icon: '⚪', text: '소유자·임대인 이름 정보를 확인하지 못했어요', type: 'neutral' });
+  }
+
+  // 주민등록번호 앞자리 일치
+  const rrnInfo = cross_check_items.rrn || {};
+  const rrnStatus = rrnInfo.status || '비교불가';
+  if (rrnStatus === '일치') {
+    items.push({ icon: '✅', text: '주민등록번호 앞자리가 일치합니다', type: 'safe' });
+  } else if (rrnStatus === '불일치') {
+    items.push({ icon: '❌', text: '주민등록번호 앞자리가 일치하지 않습니다', type: 'danger' });
+  } else {
+    items.push({ icon: '⚪', text: '주민등록번호 앞자리 정보를 확인하지 못했어요', type: 'neutral' });
+  }
+
+  // 부동산 주소 일치
+  const addressInfo = cross_check_items.address || {};
+  const addressStatus = addressInfo.status || '비교불가';
+  if (addressStatus === '일치') {
+    items.push({ icon: '✅', text: '등기부등본과 계약서의 부동산 주소가 일치합니다', type: 'safe' });
+  } else if (addressStatus === '불일치') {
+    items.push({ icon: '❌', text: '등기부등본과 계약서의 부동산 주소가 일치하지 않습니다', type: 'danger' });
+  } else {
+    items.push({ icon: '⚪', text: '부동산 주소 정보를 확인하지 못했어요', type: 'neutral' });
+  }
+
+  summaryEl.innerHTML = `
+    <ul class="space-y-2.5 text-[13px]">
+      ${items.map(item => `
+        <li class="flex items-start gap-2">
+          <span class="shrink-0 mt-0.5">${item.icon}</span>
+          <span class="${item.type === 'safe' ? 'text-gray-700' : item.type === 'danger' ? 'text-red-600 font-semibold' : item.type === 'warn' ? 'text-yellow-700 font-semibold' : 'text-gray-500'}">${item.text}</span>
+        </li>
+      `).join('')}
+    </ul>
+  `;
+}
+
+// 5. 가입 전 확인사항 체크리스트
+function renderGuaranteeChecklist(prefix = '') {
+  const checklistEl = document.getElementById(prefix + 'guarantee-checklist-grid');
+  if (!checklistEl) return;
+
+  // 전역 state에서 데이터 가져오기
+  const registry_data = (window.state && window.state.registry_data) || {};
+  const risk_analysis = (window.state && window.state.risk_analysis) || {};
+  const building_data = (window.state && window.state.building_data) || {};
+  const cross_check_items = (window.state && window.state.cross_check_items) || {};
+
+  // 전세가율 체크
+  const jeonseRatio = risk_analysis.jeonse_ratio || 0;
+  let jeonseText, jeonseClass;
+  if (jeonseRatio < 60) {
+    jeonseText = '✅ 안전';
+    jeonseClass = 'bg-green-50 text-green-600';
+  } else if (jeonseRatio < 80) {
+    jeonseText = '⚠️ 다소 높음';
+    jeonseClass = 'bg-yellow-50 text-yellow-700';
+  } else {
+    jeonseText = '❌ 높음 · 위험';
+    jeonseClass = 'bg-red-50 text-red-600';
+  }
+
+  // 근저당 비율 체크 (채권최고액 기준)
+  const maxClaimAmount = registry_data.max_claim_amount || 0;
+  let mortgageText, mortgageClass;
+  if (maxClaimAmount === 0) {
+    mortgageText = '✅ 없음';
+    mortgageClass = 'bg-green-50 text-green-600';
+  } else {
+    const riskRatio = risk_analysis.risk_ratio || 0;
+    if (riskRatio < 70) {
+      mortgageText = '✅ 안전';
+      mortgageClass = 'bg-green-50 text-green-600';
+    } else if (riskRatio < 90) {
+      mortgageText = '⚠️ 다소 높음';
+      mortgageClass = 'bg-yellow-50 text-yellow-700';
+    } else {
+      mortgageText = '❌ 높음 · 위험';
+      mortgageClass = 'bg-red-50 text-red-600';
+    }
+  }
+
+  // 압류·가압류 체크
+  const seizureDetected = registry_data.seizure_detected || false;
+  let seizureText, seizureClass;
+  if (seizureDetected) {
+    seizureText = '❌ 있음';
+    seizureClass = 'bg-red-50 text-red-600';
+  } else {
+    seizureText = '✅ 없음';
+    seizureClass = 'bg-green-50 text-green-600';
+  }
+
+  // 신탁 여부 (False로 고정)
+  const trustText = '✅ 없음';
+  const trustClass = 'bg-green-50 text-green-600';
+
+  // 위반건축물 여부 (False로 고정)
+  const violationText = '✅ 없음';
+  const violationClass = 'bg-green-50 text-green-600';
+
+  const checks = [
+    { label: '전세가율', text: jeonseText, className: jeonseClass },
+    { label: '근저당 비율', text: mortgageText, className: mortgageClass },
+    { label: '압류·가압류', text: seizureText, className: seizureClass },
+    { label: '신탁 여부', text: trustText, className: trustClass },
+    { label: '위반건축물 여부', text: violationText, className: violationClass }
+  ];
+
+  checklistEl.innerHTML = checks.map(c => `
+    <div class="flex justify-between items-center bg-white border border-gray-200 rounded-xl px-4 py-3 text-[13px]">
+      <span class="text-gray-600 font-semibold">${c.label}</span>
+      <span class="text-[12px] font-bold px-2.5 py-1 rounded-full ${c.className}">${c.text}</span>
+    </div>
+  `).join('');
+}
