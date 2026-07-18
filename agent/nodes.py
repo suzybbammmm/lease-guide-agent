@@ -432,7 +432,21 @@ def analyze_risk(state: ContractState) -> ContractState:
     state["risk_level"] = risk_level
     state["risk_items"] = risk_items
     state["risk_ratio"] = risk_ratio  # 비율 저장 (UI에서 사용)
-    state["seizure_detected"] = seizure_detected  # 압류 감지 플래그 저장
+
+    # ⚠️ 압류 감지는 등기부등본 분석 시에만 설정하고, 계약서 분석 시에는 덮어쓰지 않음
+    # 등기부등본만 업로드된 경우 (계약서는 아직 업로드 안됨)에만 업데이트
+    registry_uploaded = state.get("registry_uploaded", False)
+    contract_uploaded = state.get("contract_uploaded", False)
+
+    if registry_uploaded and not contract_uploaded:
+        # 등기부등본만 분석 중 → seizure_detected 업데이트
+        state["seizure_detected"] = seizure_detected
+        print(f"[DEBUG] nodes.py - 등기부등본 분석 중 → seizure_detected 업데이트: {seizure_detected}")
+    else:
+        # 계약서 분석 중이거나 둘 다 있음 → 기존 값 유지
+        existing_seizure = state.get("seizure_detected", False)
+        print(f"[DEBUG] nodes.py - 계약서 분석 중 또는 둘 다 있음 → seizure_detected 유지: {existing_seizure}")
+
     return state
 
 
@@ -1349,16 +1363,29 @@ def estimate_guarantee_insurance(state: ContractState) -> dict:
     needs_check = []
     risk_count = 0
 
-    # 1. 압류/가압류 확인
-    seizure_detected = state.get("seizure_detected", False)
+    # registry_data에서 등기부등본 정보 읽기 (압류, 근저당 모두 여기에 있음)
+    registry_data = state.get("registry_data")
+
+    # 디버깅: registry_data 확인
+    print(f"[DEBUG] estimate_guarantee_insurance - registry_data: {registry_data}")
+
+    # 1. 압류/가압류 확인 - registry_data에서 읽기
+    seizure_detected = False
+    if registry_data:
+        seizure_detected = registry_data.get("seizure_detected", False)
+        print(f"[DEBUG] estimate_guarantee_insurance - seizure_detected from registry_data: {seizure_detected}")
+    else:
+        print(f"[DEBUG] estimate_guarantee_insurance - registry_data가 None 또는 빈 딕셔너리입니다")
+
     if seizure_detected:
         confirmed.append("압류 또는 가압류 기록이 확인되었습니다")
         risk_count += 2  # 압류는 심각한 위험 요소
+        print(f"[DEBUG] estimate_guarantee_insurance - confirmed에 압류 확인 메시지 추가됨")
     else:
         confirmed.append("압류·가압류 기록은 확인되지 않았습니다")
+        print(f"[DEBUG] estimate_guarantee_insurance - confirmed에 압류 없음 메시지 추가됨")
 
     # 2. 근저당권 확인
-    registry_data = state.get("registry_data")
     if registry_data:
         max_claim_amount = registry_data.get("max_claim_amount", 0.0)
         if max_claim_amount > 0:
@@ -1470,7 +1497,7 @@ def generate_final_opinion(state: ContractState) -> str:
 
     risk_level = state.get("risk_level", "")
     risk_ratio = state.get("risk_ratio")
-    seizure_detected = state.get("seizure_detected", False)
+    seizure_detected = registry_data.get("seizure_detected", False)  # registry_data에서 읽기
     clause_risks = state.get("clause_risks", [])
     cross_check_result = state.get("cross_check_result", "")
     missing_fields = state.get("missing_fields", [])

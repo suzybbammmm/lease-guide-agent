@@ -845,6 +845,11 @@ async def analyze_contract(
         state["cross_check_result"] = result.get("cross_check_result", "")
         state["cross_check_items"] = result.get("cross_check_items")
 
+        # ⚠️ 중요: 압류 감지 결과도 전역 state에 반영
+        if result.get("seizure_detected") is not None:
+            state["seizure_detected"] = result.get("seizure_detected")
+            print(f"[INFO] 전역 state에 seizure_detected 반영: {result.get('seizure_detected')}")
+
         # ========== Day2: 등기부등본 분석 완료 시 자동 파이프라인 ==========
         # 1. registry_data 구성 (등기부등본이 업로드된 경우에만)
         if registry_file is not None and extracted_address:
@@ -916,10 +921,11 @@ async def analyze_contract(
                 print(f"⚠️  등기부등본 주소 실거래가 조회 실패: {e}")
 
             # registry_data 구성 (건물 리포트용 - 실거래가 포함)
+            # ⚠️ seizure_detected는 state에서 읽기 (그래프 실행 후 state에 반영됨)
             registry_data = {
                 "address": extracted_address,
                 "max_claim_amount": max_claim_amount,
-                "seizure_detected": result.get("seizure_detected", False),
+                "seizure_detected": state.get("seizure_detected", False),  # state에서 읽기
                 "owner_name": extracted_owner or result.get("owner_name", ""),
                 "market_price": registry_market_price,  # 등기부등본 주소 실거래가 (건물 리포트용)
                 "transaction_date": registry_transaction_date
@@ -928,7 +934,8 @@ async def analyze_contract(
             print(f"✓ registry_data 구성 완료:")
             print(f"  - address: {registry_data['address']}")
             print(f"  - max_claim_amount: {registry_data['max_claim_amount']}만원")
-            print(f"  - seizure_detected: {registry_data['seizure_detected']}")
+            print(f"  - seizure_detected: {registry_data['seizure_detected']} (state에서 읽음)")
+            print(f"  - state['seizure_detected']: {state.get('seizure_detected', False)}")
             print(f"  - owner_name: {registry_data['owner_name']}")
             print(f"  - market_price: {registry_data['market_price']}만원")
             print(f"  - transaction_date: {registry_data['transaction_date']}")
