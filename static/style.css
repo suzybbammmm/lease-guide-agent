@@ -117,7 +117,8 @@ button {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr) 280px;
   gap: 0;
-  padding-top: var(--top-bar-height);
+  padding: 0;
+  margin: 0;
   min-height: 100vh;
 }
 
@@ -998,6 +999,8 @@ html, body {
   display: flex;
   align-items: stretch;
   height: 100vh;
+  padding: 0;
+  margin: 0;
 }
 
 #main-chat-area {
@@ -2058,18 +2061,18 @@ html, body {
 }
 
 .app-sidebar-brand-icon {
-  font-size: 18px;
+  font-size: 22px;
   color: var(--accent-contrast);
 }
 
 .app-sidebar-brand-text {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 20px;
+  font-weight: 700;
   color: #FFFFFF;
 }
 
 .app-sidebar-tagline {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--sidebar-text-muted);
   margin: 0 0 1.5rem 26px;
 }
@@ -2079,18 +2082,18 @@ html, body {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 9px 10px;
+  padding: 10px 12px;
   border-radius: 8px;
   margin-bottom: 4px;
   background: none;
   color: var(--sidebar-text);
-  font-size: 13px;
+  font-size: 15px;
   text-align: left;
   cursor: pointer;
 }
 
 .sidebar-menu-item i {
-  font-size: 16px;
+  font-size: 18px;
   color: var(--sidebar-icon-muted);
 }
 
@@ -2111,16 +2114,17 @@ html, body {
 }
 
 .sidebar-help-title {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   color: #FFFFFF;
-  margin: 0 0 2px;
+  margin: 0 0 4px;
 }
 
 .sidebar-help-desc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--sidebar-text-muted);
-  margin: 0 0 8px;
+  margin: 0 0 10px;
+  line-height: 1.4;
 }
 
 .sidebar-help-btn {
@@ -2132,10 +2136,10 @@ html, body {
   background: var(--accent);
   border: none;
   border-radius: 8px;
-  padding: 7px;
+  padding: 9px;
   color: #FFFFFF;
-  font-weight: 500;
-  font-size: 13px;
+  font-weight: 600;
+  font-size: 14px;
   cursor: pointer;
 }
 
