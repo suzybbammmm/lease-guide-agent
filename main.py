@@ -310,12 +310,51 @@ async def analyze_contract(
                     addr = addr_match.group(1).strip()
                     print(f"  → 정제 3단계 (시도명부터): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 3단계: {addr}")
 
-                # 추가 정제 4: 주소 끝 정리 - 지번(숫자-숫자) 또는 호수(숫자호) 이후 불필요한 내용 제거
+                # 추가 정제 4: 주소 끝 정리
                 addr_before = addr
-                # "55-1" 또는 "101호" 이후에 오는 공백+특수문자 제거
-                addr = re.sub(r'(\d+(?:-\d+)?(?:호)?)\s*[^\w가-힣]*$', r'\1', addr)
+
+                # 4-1. 괄호 안 건물명 제거 (예: "(예담빌)", "(한일유앤아이)")
+                addr = re.sub(r'\s*\([^)]*\)', '', addr)
                 if addr != addr_before:
-                    print(f"  → 정제 4단계 (주소 끝 정리): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4단계: {addr}")
+                    print(f"  → 정제 4-1단계 (괄호 제거): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4-1단계: {addr}")
+                    addr_before = addr
+
+                # 4-2. 건물 구조/용도 키워드 제거
+                structure_keywords = [
+                    r'\s+철근콘크리트조.*',
+                    r'\s+평슬래브.*',
+                    r'\s+다가구주택.*',
+                    r'\s+다세대주택.*',
+                    r'\s+아파트.*',
+                    r'\s+빌라.*',
+                    r'\s+오피스텔.*',
+                ]
+                for keyword in structure_keywords:
+                    addr = re.sub(keyword, '', addr)
+
+                if addr != addr_before:
+                    print(f"  → 정제 4-2단계 (건물 구조 제거): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4-2단계: {addr}")
+                    addr_before = addr
+
+                # 4-3. 도로명주소 패턴: "번길 숫자" 또는 "로 숫자" 이후 모든 내용 제거
+                # 예: "부산 대학로50번길 67" → 67까지만, "강남대로 123" → 123까지만
+                road_address_match = re.search(r'(.+?(?:로|길)\s*\d+(?:-\d+)?)', addr)
+                if road_address_match:
+                    addr = road_address_match.group(1).strip()
+                    print(f"  → 정제 4-3단계 (도로명 번지까지): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4-3단계: {addr}")
+                    addr_before = addr
+
+                # 4-4. 지번 주소 패턴: "동/읍/면 숫자-숫자" 이후 모든 내용 제거
+                # 예: "장전동 384-27" → 384-27까지만
+                jibun_address_match = re.search(r'(.+?(?:동|읍|면|리)\s*\d+(?:-\d+)?)', addr)
+                if jibun_address_match and not road_address_match:  # 도로명이 없을 때만 지번 적용
+                    addr = jibun_address_match.group(1).strip()
+                    print(f"  → 정제 4-4단계 (지번 번지까지): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4-4단계: {addr}")
+
+                # 4-5. 끝에 남은 공백이나 특수문자 제거
+                addr = re.sub(r'\s*[^\w가-힣]*$', '', addr).strip()
+                if addr != addr_before:
+                    print(f"  → 정제 4-5단계 (주소 끝 정리): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4-5단계: {addr}")
 
                 # 검증: 주소가 너무 짧거나 이상한 단어만 남으면 무효
                 invalid_words = ['및', '건물', '내역', '번호', '표시']

@@ -692,45 +692,113 @@ def summarize_contract(state: ContractState) -> ContractState:
             break
 
     # 2. 계약 대상 주소 추출
-    # 패턴: "부동산의 표시" 또는 "대상 부동산" 조항에서 주소 찾기
+    # 패턴: 계약서 1페이지 [임차주택의 표시] 섹션의 "소재지" 주소 우선 추출
     contract_address = ""
-    address_patterns = [
-        # 패턴 1: "부동산의 표시" 조항 내 주소
-        r"부동산의?\s*표시.*?((?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)[^\n]{10,100})",
-        # 패턴 2: 제1조 조항 내 주소
-        r"제1조.*?((?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)[^\n]{10,100})",
-        # 패턴 3: 일반적인 주소 패턴
-        r"((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^\n]{10,100}(?:동|로|가)\s*[0-9-]+[^\n]{0,50})",
-    ]
-    for pattern in address_patterns:
-        match = re.search(pattern, raw_text, re.DOTALL | re.IGNORECASE)
-        if match:
-            contract_address = match.group(1).strip()
 
-            # 주소 정제: 주민등록번호, 전화번호 등 불필요한 정보 제거
-            # "주민등록번호", "전화", "성명", "서명" 등이 나오면 그 앞까지만 주소로 인식
-            cleanup_patterns = [
-                r'\s+주민(?:등록)?(?:번호)?',  # "주민등록번호" 또는 "주민번호"
-                r'\s+전\s*화',  # "전 화" 또는 "전화"
-                r'\s+성\s*명',  # "성 명" 또는 "성명"
-                r'\s+서명',
-                r'\s+날인',
-                r'\s+대\s*리\s*인',
-                r'\s+\d{6}[-\s]*[1-4]',  # 주민번호 패턴 (예: "800101-1")
-                r'\s+0\d{1,2}[-\s]*\d{3,4}[-\s]*\d{4}',  # 전화번호 패턴
-            ]
+    # 먼저 [임차주택의 표시] 섹션 전체를 추출
+    housing_section_pattern = r"\[?\s*임차주택의?\s*표시\s*\]?([\s\S]{0,800}?)(?:\[|제\d+조|임대인|임차인|중개대상물|특약)"
+    housing_section_match = re.search(housing_section_pattern, raw_text, re.IGNORECASE)
 
-            for cleanup in cleanup_patterns:
-                before_cleanup = contract_address
-                contract_address = re.split(cleanup, contract_address)[0].strip()
-                if contract_address != before_cleanup:
-                    break
+    if housing_section_match:
+        housing_section = housing_section_match.group(1)
+        print(f"[DEBUG] [임차주택의 표시] 섹션 추출 성공 (길이: {len(housing_section)}자)")
+        print(f"[DEBUG] 섹션 내용 미리보기: {housing_section[:200]}...")
 
-            # 너무 길면 100자로 제한
-            if len(contract_address) > 100:
-                contract_address = contract_address[:100]
-            print(f"[DEBUG] 정규식 추출 - 계약서 주소: {contract_address}")
-            break
+        # [임차주택의 표시] 섹션 내에서만 주소 검색
+        address_patterns_in_section = [
+            # 패턴 1: "소재지" 레이블 (사무소소재지 제외)
+            r"(?<!사무소)소재지\s*[:\s)]*([^\n]*?(?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)[^\n]{10,200})",
+            # 패턴 2: (도로명주소) 형식
+            r"\(도로명주소\)\s*((?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)[^\n]{10,200})",
+            # 패턴 3: 시도명으로 시작하는 주소 (아파트/빌라 호수 포함)
+            r"((?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)\s+[^\n]+?\d+(?:동|층|호)[^\n]{0,50})",
+        ]
+
+        for i, pattern in enumerate(address_patterns_in_section, 1):
+            print(f"[DEBUG] [임차주택의 표시] 섹션 내 패턴 {i} 시도...")
+            match = re.search(pattern, housing_section, re.IGNORECASE)
+            if match:
+                contract_address = match.group(1).strip()
+                print(f"[DEBUG] 패턴 {i} 매칭 성공: {contract_address[:100]}...")
+                break
+
+    # [임차주택의 표시] 섹션에서 찾지 못했으면 전체 텍스트에서 폴백 검색
+    if not contract_address:
+        print("[DEBUG] [임차주택의 표시] 섹션에서 주소 찾기 실패, 전체 텍스트에서 폴백 검색...")
+        address_patterns = [
+            # 패턴 1: "부동산의 표시" 조항 내 주소
+            r"부동산의?\s*표시.*?((?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)[^\n]{10,150})",
+            # 패턴 2: 제1조 조항 내 주소
+            r"제1조.*?((?:서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원도|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)[^\n]{10,150})",
+        ]
+
+        for pattern in address_patterns:
+            match = re.search(pattern, raw_text, re.DOTALL | re.IGNORECASE)
+            if match:
+                contract_address = match.group(1).strip()
+                print(f"[DEBUG] 폴백 패턴 매칭 성공: {contract_address[:100]}...")
+                break
+
+    if contract_address:
+        # 주소가 추출되었으면 정제 작업 수행
+        print(f"[DEBUG] 주소 정제 전: {contract_address[:150]}...")
+
+        # Step 1: 주소는 "동/호" 패턴 이후 불필요한 내용 제거
+        # "1동 601호" 이후에 "토지", "건물", "지목" 등이 나오면 그 앞까지만 주소
+        address_end_patterns = [
+            r'(\d+동\s*\d+호)',  # "1동 601호" 패턴 찾기 (최우선)
+            r'(\d+호)',          # "601호" 패턴 (동 없이 호만 있는 경우)
+            r'(\d+층)',          # "10층" 패턴
+            r'(\d+-\d+)',        # "286-22" 지번 패턴 (아파트명 없는 경우)
+        ]
+
+        address_end_match = None
+        for pattern in address_end_patterns:
+            match = re.search(pattern, contract_address)
+            if match:
+                address_end_match = match
+                print(f"[DEBUG] 주소 끝 패턴 발견: {match.group(1)}")
+                break
+
+        if address_end_match:
+            # 매칭된 패턴의 끝 위치까지만 주소로 인식
+            end_pos = address_end_match.end()
+            contract_address = contract_address[:end_pos].strip()
+            print(f"[DEBUG] 주소 끝 패턴 적용 후: {contract_address}")
+
+        # Step 2: 추가 불필요 키워드 제거 (혹시 남아있는 경우)
+        cleanup_patterns = [
+            r'\s+토\s*지',       # "토 지" 또는 "토지"
+            r'\s+건\s*물',       # "건 물" 또는 "건물"
+            r'\s+지목',          # "지목"
+            r'\s+면적',          # "면적"
+            r'\s+구조',          # "구조"
+            r'\s+용도',          # "용도"
+            r'\s+임차할?부분',   # "임차할부분" 또는 "임차부분"
+            r'\s+전체',          # "전체"
+            r'\s+주민(?:등록)?(?:번호)?',  # "주민등록번호"
+            r'\s+전\s*화',       # "전화"
+            r'\s+성\s*명',       # "성명"
+            r'\s+서명',
+            r'\s+날인',
+            r'\s+사무소',        # "사무소"
+            r',\s*사무소',       # ", 사무소"
+            r'\s+V\s*신규',      # "V 신규" (계약 종류)
+            r'\s+계약의?종류',   # "계약의종류"
+        ]
+
+        for cleanup in cleanup_patterns:
+            before_cleanup = contract_address
+            contract_address = re.split(cleanup, contract_address)[0].strip()
+            if contract_address != before_cleanup:
+                print(f"[DEBUG] 불필요 키워드 제거: '{cleanup}' → '{contract_address[:80]}...'")
+                break
+
+        # Step 3: 너무 길면 100자로 제한 (정상적인 주소는 100자 이내)
+        if len(contract_address) > 100:
+            contract_address = contract_address[:100].strip()
+
+        print(f"[DEBUG] 최종 정제된 계약서 소재지 주소: {contract_address}")
 
     # ========== GPT Vision 결과로 보완 (하이브리드 OCR) ==========
     # main.py에서 미리 추출한 GPT Vision 결과가 있으면 사용
@@ -751,7 +819,7 @@ def summarize_contract(state: ContractState) -> ContractState:
     print(f"\n[계약서 교차검증 정보 추출]")
     print(f"  - 임대인 이름: {state.get('landlord_name') or '추출 실패'}")
     print(f"  - 임대인 주민번호 앞자리: {state.get('landlord_rrn_prefix') or '추출 실패'}")
-    print(f"  - 계약서 주소: {state.get('contract_address') or '추출 실패'}\n")
+    print(f"  - 계약서 소재지 주소 (임차주택의 표시): {state.get('contract_address') or '추출 실패'}\n")
 
     # 보증금 저장 (전세가율 계산용)
     # LLM이 파싱한 보증금에서 숫자만 추출하여 저장
@@ -964,6 +1032,8 @@ def compare_clauses(state: ContractState) -> ContractState:
 # ---------------------------------------------------------------------------
 # 6. cross_check - 등기부등본 vs 계약서 3항목(소유자/주민등록번호앞자리/부동산주소) 대조
 #    (규칙기반, LLM 미사용)
+#
+#    주소 비교: 등기부등본 표제부 주소 ↔ 계약서 1페이지 [임차주택의 표시] 소재지 주소
 # ---------------------------------------------------------------------------
 def _normalize_text(value: str) -> str:
     """비교를 위한 정규화 (공백 제거)"""
@@ -993,7 +1063,8 @@ def cross_check(state: ContractState) -> ContractState:
     비교 대상 state 필드:
       - 소유자: owner_name(등기부 소유자) ↔ landlord_name(계약서 임대인)
       - 주민등록번호 앞자리: owner_rrn_prefix(등기부) ↔ landlord_rrn_prefix(계약서)
-      - 부동산 주소: registry_address(등기부) ↔ contract_address(계약서)
+      - 부동산 주소: registry_address(등기부 표제부 주소) ↔ contract_address(계약서 1페이지 [임차주택의 표시] 소재지)
+
     아직 OCR로 추출되지 않은 필드는 빈 문자열이며, 이 경우 해당 항목만 "비교불가"로 처리하고
     나머지 항목은 정상적으로 비교한다.
     """
@@ -1012,11 +1083,11 @@ def cross_check(state: ContractState) -> ContractState:
     print(f"📋 등기부등본 정보:")
     print(f"   - 소유자 이름: '{owner_registry}' {'' if owner_registry else '⚠️ 누락'}")
     print(f"   - 주민번호 앞자리: '{rrn_registry}' {'' if rrn_registry else '⚠️ 누락'}")
-    print(f"   - 주소: '{address_registry[:50]}...' {'' if address_registry else '⚠️ 누락'}")
+    print(f"   - 주소: '{address_registry}' {'' if address_registry else '⚠️ 누락'}")
     print(f"\n📄 계약서 정보:")
     print(f"   - 임대인 이름: '{owner_contract}' {'' if owner_contract else '⚠️ 누락'}")
     print(f"   - 임대인 주민번호 앞자리: '{rrn_contract}' {'' if rrn_contract else '⚠️ 누락'}")
-    print(f"   - 주소: '{address_contract[:50]}...' {'' if address_contract else '⚠️ 누락'}")
+    print(f"   - 소재지 주소 (임차주택의 표시): '{address_contract}' {'' if address_contract else '⚠️ 누락'}")
     print("=" * 80 + "\n")
 
     # 비교 결과
