@@ -27,6 +27,62 @@
   window.analysisResults = analysisResults;
 
   // ============================================
+  // 중개수수료 법정 상한액 계산 로직
+  // ============================================
+
+  const HOUSE_LEASE_BANDS = [
+    { min: 0,           max: 50_000_000,   rate: 0.005, cap: 200_000 },
+    { min: 50_000_000,  max: 100_000_000,  rate: 0.004, cap: 300_000 },
+    { min: 100_000_000, max: 600_000_000,  rate: 0.003, cap: null },
+    { min: 600_000_000, max: 1_200_000_000, rate: 0.004, cap: null },
+    { min: 1_200_000_000, max: 1_500_000_000, rate: 0.005, cap: null },
+    { min: 1_500_000_000, max: Infinity,     rate: 0.006, cap: null },
+  ];
+
+  function fmtWon(v) {
+    return Math.round(v).toLocaleString('ko-KR') + '원';
+  }
+
+  function computeDealAmount(depositWon, monthlyRentWon = 0) {
+    if (monthlyRentWon <= 0) {
+      return depositWon;
+    }
+    const sum100 = depositWon + monthlyRentWon * 100;
+    if (sum100 < 50_000_000) {
+      return depositWon + monthlyRentWon * 70;
+    }
+    return sum100;
+  }
+
+  function findBand(bands, amount) {
+    for (let i = 0; i < bands.length; i++) {
+      const b = bands[i];
+      if (amount >= b.min && amount < b.max) return b;
+    }
+    return bands[bands.length - 1];
+  }
+
+  function calcBrokerageLegalCap(depositWon, monthlyRentWon = 0) {
+    const dealAmount = computeDealAmount(depositWon, monthlyRentWon);
+    const band = findBand(HOUSE_LEASE_BANDS, dealAmount);
+    const rawFee = dealAmount * band.rate;
+    const legalCap = band.cap !== null ? Math.min(rawFee, band.cap) : rawFee;
+    return { dealAmount, legalCap, band };
+  }
+
+  function checkBrokerageFeeExceeds(depositWon, monthlyRentWon, quotedWon) {
+    if (!quotedWon || quotedWon <= 0) return null;
+    const { legalCap } = calcBrokerageLegalCap(depositWon, monthlyRentWon);
+    const exceeds = quotedWon > legalCap + 1; // 반올림 오차 보정
+    return {
+      exceeds,
+      legalCap,
+      quotedWon,
+      overAmount: exceeds ? quotedWon - legalCap : 0
+    };
+  }
+
+  // ============================================
   // F-2: 용어사전 관련 함수들 (전역 스코프)
   // ============================================
 
@@ -404,11 +460,11 @@
 
     let priceText = "분석 후 표시됩니다";
     if (marketData && marketData.detail) {
-      // 형식 변경: "7억<br>9,700만원<br>(2026년 7월 거래)" → "7억 9,700만원<br>2026년 7월 거래"
-      // 1. 금액 부분의 <br> 제거 (억 뒤의 줄바꿈을 공백으로)
+      // 형식 변경: "7억<br>9,700만원<br>(2026년 7월 거래)" → "7억 9,700만원 2026년 7월 거래"
+      // 1. 모든 <br> 제거 (공백으로 치환)
       // 2. 괄호 제거
       let detailFormatted = marketData.detail
-        .replace(/억<br>/g, '억 ')  // "7억<br>9,700만원" → "7억 9,700만원"
+        .replace(/<br>/g, ' ')  // 모든 줄바꿈을 공백으로
         .replace(/[()]/g, '');  // "(2026년 7월 거래)" → "2026년 7월 거래"
 
       // 3. 출처 정보 추가 - 오른쪽 아래 정렬
@@ -844,6 +900,25 @@
       periodValue = '확인 필요';
     }
 
+    // 중개보수 법정 상한액 확인
+    let brokerageFeeValue = formatAmount(details.brokerage_fee);
+    if (details.deposit && details.brokerage_fee) {
+      const depositWon = parseInt(String(details.deposit).replace(/,/g, ''), 10);
+      const monthlyRentWon = parseInt(String(details.monthly_rent || '0').replace(/,/g, ''), 10);
+      const brokerageWon = parseInt(String(details.brokerage_fee).replace(/,/g, ''), 10);
+
+      if (!isNaN(depositWon) && !isNaN(brokerageWon)) {
+        const check = checkBrokerageFeeExceeds(depositWon, monthlyRentWon, brokerageWon);
+        if (check) {
+          if (check.exceeds) {
+            brokerageFeeValue = `${formatAmount(details.brokerage_fee)} <span style="display: inline-block; padding: 2px 8px; background: #FEE2E2; color: #DC2626; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">⚠️ 법정상한 초과</span>`;
+          } else {
+            brokerageFeeValue = `${formatAmount(details.brokerage_fee)} <span style="display: inline-block; padding: 2px 8px; background: #D1FAE5; color: #059669; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">✓ 적정</span>`;
+          }
+        }
+      }
+    }
+
     // 표 데이터 구성
     const rows = [
       { icon: '🏠', label: '계약 유형', value: details.contract_type || '확인 필요' },
@@ -856,7 +931,7 @@
       { icon: '👤', label: '임대인', value: details.landlord_name || '확인 필요' },
       { icon: '👥', label: '임차인', value: details.tenant_name || '확인 필요' },
       { icon: '📋', label: '특약사항', value: specialTermsCount > 0 ? `${specialTermsCount}건` : '없음' },
-      { icon: '🏦', label: '중개보수', value: formatAmount(details.brokerage_fee) }
+      { icon: '🏦', label: '중개보수', value: brokerageFeeValue, isHtml: true }
     ];
 
     // HTML 생성
@@ -1195,6 +1270,38 @@
   // OCR 원시 데이터 렌더링
   // ============================================
 
+  // 압류 관련 문장에 경고 이모티콘 추가
+  function addSeizureWarningIcon(text) {
+    if (!text) return text;
+
+    // 압류 관련 키워드가 포함된 문장을 찾아 앞에 경고 이모티콘 추가
+    const seizureKeywords = ['압류', '가압류', '가처분', '경매'];
+
+    // 문장 단위로 분리 (마침표, 느낌표, 물음표 기준)
+    const sentences = text.split(/([.!?]\s+)/);
+
+    const result = [];
+    for (let i = 0; i < sentences.length; i++) {
+      const sentence = sentences[i];
+
+      // 현재 문장이 압류 관련 키워드를 포함하는지 확인
+      const hasSeizure = seizureKeywords.some(keyword => sentence.includes(keyword));
+
+      if (hasSeizure && sentence.trim().length > 2 && !sentence.match(/^[.!?]\s+$/)) {
+        // 이미 경고 이모티콘이 있는지 확인
+        if (!sentence.trim().startsWith('⚠️')) {
+          result.push('⚠️ ' + sentence);
+        } else {
+          result.push(sentence);
+        }
+      } else {
+        result.push(sentence);
+      }
+    }
+
+    return result.join('');
+  }
+
   // 등기부등본 LLM 요약 렌더링 (간결한 버전)
   function renderRegistrySummary(summary) {
     console.log('등기부등본 요약:', summary);
@@ -1202,7 +1309,8 @@
     // 표제부 섹션 - highlightGlossaryTermsInText 사용 (F-2 용어사전 기능)
     const titleSection = document.getElementById('registry-field-group-title');
     if (titleSection && summary.title_summary) {
-      const highlightedTitle = highlightGlossaryTermsInText(summary.title_summary);
+      const withWarning = addSeizureWarningIcon(summary.title_summary);
+      const highlightedTitle = highlightGlossaryTermsInText(withWarning);
       titleSection.innerHTML = `
         <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
           ${highlightedTitle}
@@ -1213,7 +1321,8 @@
     // 갑구 섹션 - highlightGlossaryTermsInText 사용 (F-2 용어사전 기능)
     const ownerSection = document.getElementById('registry-field-group-owner');
     if (ownerSection && summary.gap_summary) {
-      const highlightedGap = highlightGlossaryTermsInText(summary.gap_summary);
+      const withWarning = addSeizureWarningIcon(summary.gap_summary);
+      const highlightedGap = highlightGlossaryTermsInText(withWarning);
       ownerSection.innerHTML = `
         <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
           ${highlightedGap}
@@ -1224,7 +1333,8 @@
     // 을구 섹션 - highlightGlossaryTermsInText 사용 (F-2 용어사전 기능)
     const mortgageSection = document.getElementById('registry-field-group-rights');
     if (mortgageSection && summary.eul_summary) {
-      const highlightedEul = highlightGlossaryTermsInText(summary.eul_summary);
+      const withWarning = addSeizureWarningIcon(summary.eul_summary);
+      const highlightedEul = highlightGlossaryTermsInText(withWarning);
       mortgageSection.innerHTML = `
         <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
           ${highlightedEul}
@@ -1233,6 +1343,22 @@
     }
   }
 
+
+  // OCR 원문 텍스트에서 압류 관련 줄에 경고 이모티콘 추가
+  function addSeizureWarningIconToLines(text) {
+    if (!text) return text;
+
+    const seizureKeywords = ['압류', '가압류', '가처분', '경매'];
+    const lines = text.split('\n');
+
+    return lines.map(line => {
+      const hasSeizure = seizureKeywords.some(keyword => line.includes(keyword));
+      if (hasSeizure && line.trim().length > 0) {
+        return line.trim().startsWith('⚠️') ? line : '⚠️ ' + line;
+      }
+      return line;
+    }).join('\n');
+  }
 
   // 등기부등본 OCR 원문 렌더링 (폴백용)
   function renderRegistryOcrData(ocrData) {
@@ -1250,13 +1376,14 @@
     const titleSection = document.getElementById('registry-field-group-title');
     if (titleSection) {
       if (sections.title) {
+        const withWarning = addSeizureWarningIconToLines(sections.title);
         titleSection.innerHTML = `
           <div class="ocr-field">
             <div class="ocr-field-head">
               <span class="ocr-field-label">표제부 (건물의 표시)</span>
             </div>
             <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
-              ${escapeHtml(sections.title)}
+              ${escapeHtml(withWarning)}
             </div>
           </div>
         `;
@@ -1269,13 +1396,14 @@
     const ownerSection = document.getElementById('registry-field-group-owner');
     if (ownerSection) {
       if (sections.gap) {
+        const withWarning = addSeizureWarningIconToLines(sections.gap);
         ownerSection.innerHTML = `
           <div class="ocr-field">
             <div class="ocr-field-head">
               <span class="ocr-field-label">갑구 (소유권에 관한 사항)</span>
             </div>
             <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
-              ${escapeHtml(sections.gap)}
+              ${escapeHtml(withWarning)}
             </div>
           </div>
         `;
@@ -1288,13 +1416,14 @@
     const mortgageSection = document.getElementById('registry-field-group-rights');
     if (mortgageSection) {
       if (sections.eul) {
+        const withWarning = addSeizureWarningIconToLines(sections.eul);
         mortgageSection.innerHTML = `
           <div class="ocr-field">
             <div class="ocr-field-head">
               <span class="ocr-field-label">을구 (소유권 이외의 권리에 관한 사항)</span>
             </div>
             <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
-              ${escapeHtml(sections.eul)}
+              ${escapeHtml(withWarning)}
             </div>
           </div>
         `;
@@ -2043,9 +2172,28 @@
     // 4. AI 종합의견 업데이트
     const finalOpinionText = document.getElementById('final-opinion-text');
     if (finalOpinionText) {
-      finalOpinionText.textContent = final_opinion;
-      finalOpinionText.style.whiteSpace = 'pre-line';
-      finalOpinionText.style.lineHeight = '1.8';
+      const seizureDetected = (window.state && window.state.registry_data && window.state.registry_data.seizure_detected) || false;
+
+      if (seizureDetected) {
+        // 압류가 있는 경우: 경고 박스 표시
+        finalOpinionText.innerHTML = `
+          <div style="background: #FEF2F2; border: 2px solid #DC2626; border-radius: 8px; padding: 16px; margin-bottom: 16px;">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+              <span style="font-size: 20px;">⚠️</span>
+              <strong style="font-size: 15px; color: #DC2626;">압류가 감지되었습니다</strong>
+            </div>
+            <p style="font-size: 13px; color: #991B1B; margin: 0; line-height: 1.7;">
+              이 부동산에는 압류 또는 가압류 기록이 확인되었습니다. 압류된 부동산은 소유자가 자유롭게 처분할 수 없으며,
+              계약 후 심각한 법적 문제가 발생할 수 있습니다. <strong>반드시 계약 전에 법무사 또는 변호사와 상담하시기 바랍니다.</strong>
+            </p>
+          </div>
+          <div style="white-space: pre-line; line-height: 1.8;">${escapeHtml(final_opinion)}</div>
+        `;
+      } else {
+        finalOpinionText.textContent = final_opinion;
+        finalOpinionText.style.whiteSpace = 'pre-line';
+        finalOpinionText.style.lineHeight = '1.8';
+      }
     }
   }
 
@@ -2396,7 +2544,7 @@
           <div class="bg-gray-900 text-white rounded-2xl p-6 shadow-lg" id="guarantee-summary" style="margin-bottom: 16px;"></div>
           <div id="guarantee-status-banner" style="margin-bottom: 16px;"></div>
 
-          <h5 style="font-size: 14px; font-weight: 700; margin: 0 0 10px 0; color: #1F2937;">✅ 앞단계에서 확인된 내용</h5>
+          <h5 style="font-size: 16px; font-weight: 800; margin: 0 0 12px 0; color: #1F2937;">✅ 앞단계에서 확인된 내용</h5>
           <div class="bg-gray-50 border border-gray-200 rounded-xl p-5" id="cross-check-summary" style="margin-bottom: 20px;"></div>
 
           <h5 style="font-size: 14px; font-weight: 700; margin: 0 0 10px 0; color: #1F2937;">가입 전 확인사항</h5>
@@ -2730,7 +2878,24 @@
     // registrySource.seizure_detected(응답 최상위 필드)는 계약서만 올리는 요청(phase2)에서는
     // 등기부등본 텍스트 없이 다시 계산돼 압류 이력이 사라질 수 있으므로, Phase 1에서 등기부등본을
     // 분석하며 저장해둔 registryData.seizure_detected(등기부등본 분석 결과)를 우선 사용한다.
-    const seizureText = registryData.seizure_detected ? '⚠ 압류·가압류 이력 있음' : '✅ 압류·가압류 이력 없음';
+    const seizureDetected = registryData.seizure_detected || false;
+    let seizureHtml = '';
+    if (seizureDetected) {
+      // 압류가 있는 경우: 강조된 경고 박스로 표시
+      seizureHtml = `
+        <div style="background: #FEF2F2; border: 2px solid #DC2626; border-radius: 8px; padding: 12px; margin: 8px 0;">
+          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+            <span style="font-size: 18px;">⚠️</span>
+            <strong style="font-size: 14px; color: #DC2626;">압류·가압류 이력이 확인되었습니다</strong>
+          </div>
+          <p style="font-size: 12px; color: #991B1B; margin: 0; line-height: 1.6;">
+            이 부동산에는 압류 또는 가압류 기록이 있습니다. 압류된 부동산의 계약은 심각한 법적 문제를 초래할 수 있으니
+            <strong>반드시 법무사 또는 변호사와 상담 후 계약 진행 여부를 결정하시기 바랍니다.</strong>
+          </p>
+        </div>
+      `;
+    }
+
     const maxClaimText = riskAnalysis.max_claim_display ||
       (registryData.max_claim_amount ? `${Number(registryData.max_claim_amount).toLocaleString()}만원` : '확인 필요');
     const registryRiskItems = Array.isArray(registrySource.risk_items) && registrySource.risk_items.length > 0
@@ -2738,7 +2903,7 @@
       : '<p style="margin: 8px 0 0 0; font-size: 13.5px; color: #6B7280;">특이 위험 요인이 발견되지 않았습니다.</p>';
     const registryHtml = `
       ${reportInfoRow('근저당권(채권최고액)', maxClaimText)}
-      ${reportInfoRow('압류·가압류 여부', seizureText)}
+      ${seizureHtml ? seizureHtml : reportInfoRow('압류·가압류 여부', '✅ 압류·가압류 이력 없음')}
       ${reportInfoRow('권리관계 분석(을구)', escapeHtml(registrySummary.eul_summary || '확인 필요'))}
       ${reportInfoRow('소유자 정보(갑구)', escapeHtml(registrySummary.gap_summary || '확인 필요'))}
       ${reportInfoRow('종합 위험도', escapeHtml(registrySource.risk_level || '확인 필요'))}
@@ -2772,6 +2937,26 @@
     if (contractDetails.period_start && contractDetails.period_end) {
       periodValue = `${contractDetails.period_start} ~ ${contractDetails.period_end}`;
     }
+
+    // 중개보수 법정 상한액 확인
+    let brokerageFeeHtml = formatAmount(contractDetails.brokerage_fee);
+    if (contractDetails.deposit && contractDetails.brokerage_fee) {
+      const depositWon = parseInt(String(contractDetails.deposit).replace(/,/g, ''), 10);
+      const monthlyRentWon = parseInt(String(contractDetails.monthly_rent || '0').replace(/,/g, ''), 10);
+      const brokerageWon = parseInt(String(contractDetails.brokerage_fee).replace(/,/g, ''), 10);
+
+      if (!isNaN(depositWon) && !isNaN(brokerageWon)) {
+        const check = checkBrokerageFeeExceeds(depositWon, monthlyRentWon, brokerageWon);
+        if (check) {
+          if (check.exceeds) {
+            brokerageFeeHtml = `${formatAmount(contractDetails.brokerage_fee)} <span style="display: inline-block; padding: 2px 8px; background: #FEE2E2; color: #DC2626; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">⚠️ 법정상한 초과</span><br><small style="color: #DC2626; font-size: 12px; margin-top: 4px; display: block;">법정 상한액 ${fmtWon(check.legalCap)} 대비 ${fmtWon(check.overAmount)} 초과</small>`;
+          } else {
+            brokerageFeeHtml = `${formatAmount(contractDetails.brokerage_fee)} <span style="display: inline-block; padding: 2px 8px; background: #D1FAE5; color: #059669; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">✓ 적정</span><br><small style="color: #059669; font-size: 12px; margin-top: 4px; display: block;">법정 상한액 ${fmtWon(check.legalCap)} 이내</small>`;
+          }
+        }
+      }
+    }
+
     const overviewHtml = `
       ${reportInfoRow('보증금', formatAmount(contractDetails.deposit))}
       ${reportInfoRow('월세', contractDetails.monthly_rent === '0' ? '없음 (전세)' : formatAmount(contractDetails.monthly_rent))}
@@ -2779,6 +2964,7 @@
       ${reportInfoRow('주소', escapeHtml(contractDetails.address || registryData.address || '확인 필요'))}
       ${reportInfoRow('임대인', escapeHtml(contractDetails.landlord_name || '확인 필요'))}
       ${reportInfoRow('임차인', escapeHtml(tenantName))}
+      ${reportInfoRow('중개보수', brokerageFeeHtml)}
     `;
 
     // 5-a. 교차검증 결과
@@ -2819,10 +3005,17 @@
     // 5-d. 보증보험 가입 가능성 예상
     const insuranceConfirmed = Array.isArray(insuranceEstimate.confirmed) ? insuranceEstimate.confirmed : [];
     const insuranceNeedsCheck = Array.isArray(insuranceEstimate.needs_check) ? insuranceEstimate.needs_check : [];
+    // 압류 관련 항목에 ⚠️ 아이콘 추가
+    const formatInsuranceItem = (text) => {
+      if (text.includes('압류') || text.includes('가압류')) {
+        return `<span style="color: #DC2626; font-weight: 600;">⚠️ ${escapeHtml(text)}</span>`;
+      }
+      return escapeHtml(text);
+    };
     const insuranceHtml = `
       ${reportInfoRow('가입 가능성', escapeHtml(insuranceEstimate.level || '확인 필요'))}
-      ${insuranceConfirmed.length > 0 ? `<div style="margin-top: 10px;"><div style="font-size: 13px; font-weight: 700; color: #374151;">확인된 사실</div><ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 13px; color: #4B5563; line-height: 1.8;">${insuranceConfirmed.map(t => `<li>${escapeHtml(t)}</li>`).join('')}</ul></div>` : ''}
-      ${insuranceNeedsCheck.length > 0 ? `<div style="margin-top: 10px;"><div style="font-size: 13px; font-weight: 700; color: #374151;">추가 확인이 필요한 사항</div><ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 13px; color: #4B5563; line-height: 1.8;">${insuranceNeedsCheck.map(t => `<li>${escapeHtml(t)}</li>`).join('')}</ul></div>` : ''}
+      ${insuranceConfirmed.length > 0 ? `<div style="margin-top: 12px;"><div style="font-size: 15px; font-weight: 800; color: #374151; margin-bottom: 8px;">✅ 확인된 내용</div><ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 14px; color: #4B5563; line-height: 1.9;">${insuranceConfirmed.map(t => `<li style="margin-bottom: 4px;">${formatInsuranceItem(t)}</li>`).join('')}</ul></div>` : ''}
+      ${insuranceNeedsCheck.length > 0 ? `<div style="margin-top: 12px;"><div style="font-size: 14px; font-weight: 700; color: #374151; margin-bottom: 6px;">추가 확인이 필요한 사항</div><ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 14px; color: #4B5563; line-height: 1.9;">${insuranceNeedsCheck.map(t => `<li style="margin-bottom: 4px;">${escapeHtml(t)}</li>`).join('')}</ul></div>` : ''}
       <p style="font-size: 12px; color: #9CA3AF; margin-top: 12px;">${escapeHtml(insuranceEstimate.disclaimer || '이 판정은 참고용이며, 실제 보험 가입 가능 여부는 보증기관의 심사 결과에 따라 달라질 수 있습니다.')}</p>
     `;
 
@@ -2845,9 +3038,30 @@
 
     // 7. AI 종합 계약 의견 — 지금까지의 등기부등본·건물·계약서 분석 결과를 바탕으로 LLM이
     // 생성한 문장(확인된 사실 → 주의사항 → 다음 행동 순, generate_final_opinion())을 줄글 그대로 보여준다.
-    const opinionHtml = `
-      <p style="font-size: 14px; color: #1F2937; margin: 0; line-height: 1.9; white-space: pre-line;">${escapeHtml(finalAnalysis.final_opinion || 'AI 종합 의견이 아직 생성되지 않았습니다. Step 5(최종 분석)를 먼저 완료해주세요.')}</p>
-    `;
+    const opinionText = finalAnalysis.final_opinion || 'AI 종합 의견이 아직 생성되지 않았습니다. Step 5(최종 분석)를 먼저 완료해주세요.';
+    const hasSeizure = registryData.seizure_detected || false;
+
+    let opinionHtml = '';
+    if (hasSeizure) {
+      // 압류가 있는 경우: 경고 박스 먼저 표시
+      opinionHtml = `
+        <div style="background: #FEF2F2; border: 2px solid #DC2626; border-radius: 8px; padding: 16px; margin-bottom: 16px;">
+          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+            <span style="font-size: 20px;">⚠️</span>
+            <strong style="font-size: 15px; color: #DC2626;">압류가 감지되었습니다</strong>
+          </div>
+          <p style="font-size: 13px; color: #991B1B; margin: 0; line-height: 1.7;">
+            이 부동산에는 압류 또는 가압류 기록이 확인되었습니다. 압류된 부동산은 소유자가 자유롭게 처분할 수 없으며,
+            계약 후 심각한 법적 문제가 발생할 수 있습니다. <strong>반드시 계약 전에 법무사 또는 변호사와 상담하시기 바랍니다.</strong>
+          </p>
+        </div>
+        <p style="font-size: 14px; color: #1F2937; margin: 0; line-height: 1.9; white-space: pre-line;">${escapeHtml(opinionText)}</p>
+      `;
+    } else {
+      opinionHtml = `
+        <p style="font-size: 14px; color: #1F2937; margin: 0; line-height: 1.9; white-space: pre-line;">${escapeHtml(opinionText)}</p>
+      `;
+    }
 
     previewEl.innerHTML = `
       <div id="report-print-area">
@@ -3160,8 +3374,13 @@
 
     items.forEach((item) => {
       const li = document.createElement("li");
-      li.textContent = item;
-      if (caution) li.style.color = "var(--risk-caution)";
+      // 압류/가압류 관련 항목은 경고 아이콘과 빨간색으로 강조
+      if (item.includes('압류') || item.includes('가압류')) {
+        li.innerHTML = `<span style="color: #DC2626; font-weight: 600;">⚠️ ${escapeHtml(item)}</span>`;
+      } else {
+        li.textContent = item;
+        if (caution) li.style.color = "var(--risk-caution)";
+      }
       listEl.appendChild(li);
     });
   }
@@ -3773,7 +3992,7 @@ function renderCrossCheckSummary(prefix = '') {
   // 압류·가압류 기록
   const seizureDetected = registry_data.seizure_detected || false;
   if (seizureDetected) {
-    items.push({ icon: '❌', text: '압류·가압류 기록이 확인되었습니다', type: 'danger' });
+    items.push({ icon: '⚠️', text: '압류 또는 가압류 기록이 확인되었습니다', type: 'danger' });
   } else {
     items.push({ icon: '✅', text: '압류·가압류 기록은 확인되지 않았습니다', type: 'safe' });
   }
@@ -3822,10 +4041,10 @@ function renderCrossCheckSummary(prefix = '') {
   }
 
   summaryEl.innerHTML = `
-    <ul class="space-y-2.5 text-[13px]">
+    <ul class="space-y-3 text-[14.5px]">
       ${items.map(item => `
-        <li class="flex items-start gap-2">
-          <span class="shrink-0 mt-0.5">${item.icon}</span>
+        <li class="flex items-start gap-2.5">
+          <span class="shrink-0 mt-0.5 text-[16px]">${item.icon}</span>
           <span class="${item.type === 'safe' ? 'text-gray-700' : item.type === 'danger' ? 'text-red-600 font-semibold' : item.type === 'warn' ? 'text-yellow-700 font-semibold' : 'text-gray-500'}">${item.text}</span>
         </li>
       `).join('')}
