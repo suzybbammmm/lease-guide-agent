@@ -399,8 +399,8 @@
 
     let priceText = "분석 후 표시됩니다";
     if (marketData && marketData.detail) {
-      // 출처 정보 추가
-      priceText = `${marketData.detail}<br><small style="color: #6B7280; font-size: 11px; margin-top: 6px; display: block; text-align: right;">출처: 국토교통부 실거래가 공개시스템</small>`;
+      // 출처 정보 추가 - 오른쪽 아래 정렬
+      priceText = `${marketData.detail}<br><br><small style="color: #6B7280; font-size: 11px; display: block; width: 100%; text-align: right; margin-top: 8px;">출처: 국토교통부 실거래가 공개시스템</small>`;
     } else if (registryData.address) {
       // 주소는 확인됐지만 국토부 실거래가 API 조회에 실패한 경우 (market_data === null)
       priceText = "최근 매매 실거래가를 조회할 수 없습니다";
