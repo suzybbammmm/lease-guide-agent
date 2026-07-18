@@ -46,31 +46,55 @@ class MarketPriceResult(TypedDict):
     transaction_date: str  # 거래 연월 (YYYYMM)
 
 
-def _resolve_address_code(address: str) -> Optional[AddressCode]:
+class AddressCodeWithBuilding(TypedDict):
+    """실거래가 API 호출에 필요한 주소 코드 및 건물명 정보"""
+    lawd_cd: str  # 지역코드 5자리 (실거래가 API의 LAWD_CD 파라미터)
+    legal_dong_cd: str  # 법정동코드 10자리
+    building_name: str  # 건물명/아파트명 (괄호 안 내용)
+
+
+def _resolve_address_code(address: str) -> Optional[AddressCodeWithBuilding]:
     """
     주소 문자열을 실거래가 API가 요구하는 법정동코드로 변환한다.
     CSV 파일(법정동코드.csv)에서 주소를 파싱하여 법정동코드를 검색한다.
 
     Returns:
-        AddressCode: {lawd_cd: 지역코드 5자리, legal_dong_cd: 법정동코드 10자리}
+        AddressCodeWithBuilding: {lawd_cd: 지역코드 5자리, legal_dong_cd: 법정동코드 10자리, building_name: 건물명}
         None: 주소 파싱 실패 또는 CSV에서 코드를 찾을 수 없는 경우
     """
     if not address or not address.strip():
         return None
 
-    # CSV 기반 법정동코드 검색
-    code_result = get_legal_dong_code_from_address(address)
+    # CSV 기반 법정동코드 검색 (내부적으로 parse_address 호출하여 건물명도 추출됨)
+    from building.address_parser import parse_address
 
-    if not code_result:
-        logger.warning(f"[주소 코드 변환] 법정동코드를 찾을 수 없음: {address[:50]}")
+    try:
+        # 주소 파싱하여 건물명 추출
+        components = parse_address(address)
+        if not components:
+            logger.warning(f"[주소 코드 변환] 주소 파싱 실패: {address[:50]}")
+            return None
+
+        building_name = components.get('building_name', '') if isinstance(components, dict) else ''
+        logger.debug(f"[주소 파싱] 건물명 추출: '{building_name}'")
+
+        # 법정동코드 검색
+        code_result = get_legal_dong_code_from_address(address)
+
+        if not code_result:
+            logger.warning(f"[주소 코드 변환] 법정동코드를 찾을 수 없음: {address[:50]}")
+            return None
+
+        logger.info(f"[주소 코드 변환 성공] {address[:50]} → LAWD_CD: {code_result['lawd_cd']}, 건물명: {building_name}")
+
+        return AddressCodeWithBuilding(
+            lawd_cd=code_result['lawd_cd'],  # 앞 5자리
+            legal_dong_cd=code_result['legal_dong_cd'],  # 전체 10자리
+            building_name=building_name  # 건물명
+        )
+    except Exception as e:
+        logger.error(f"[주소 코드 변환] 예외 발생: {e}", exc_info=True)
         return None
-
-    logger.info(f"[주소 코드 변환 성공] {address[:50]} → LAWD_CD: {code_result['lawd_cd']}")
-
-    return AddressCode(
-        lawd_cd=code_result['lawd_cd'],  # 앞 5자리
-        legal_dong_cd=code_result['legal_dong_cd']  # 전체 10자리
-    )
 
 
 def fetch_recent_market_price(address: str) -> Optional[MarketPriceResult]:
@@ -148,11 +172,36 @@ def fetch_recent_market_price(address: str) -> Optional[MarketPriceResult]:
                 logger.info(f"  → {deal_ymd}월: 거래 내역 없음")
                 continue
 
-            # 가장 최근 거래 선택 (첫 번째 항목)
-            latest = items[0]
+            # 건물명이 있으면 해당 건물의 거래만 필터링
+            target_item = None
+
+            building_name = code.get('building_name', '')
+            if building_name:
+                logger.info(f"  → 건물명으로 필터링: {building_name}")
+
+                for item in items:
+                    # API 응답의 아파트명 추출 (태그명: 아파트 또는 aptNm)
+                    apt_name_elem = item.find('아파트')
+                    if apt_name_elem is None:
+                        apt_name_elem = item.find('aptNm')
+
+                    if apt_name_elem is not None and apt_name_elem.text:
+                        apt_name = apt_name_elem.text.strip()
+                        # 부분 일치 또는 포함 여부로 매칭 (예: "한일유앤아이" ⊂ "한일유앤아이아파트")
+                        if building_name in apt_name or apt_name in building_name:
+                            target_item = item
+                            logger.info(f"  ✓ 건물명 매칭 성공: {apt_name}")
+                            break
+
+                if target_item is None:
+                    logger.warning(f"  ✗ {deal_ymd}월: '{building_name}' 건물의 거래 없음")
+                    continue
+            else:
+                # 건물명이 없으면 가장 최근 거래 선택 (첫 번째 항목)
+                target_item = items[0]
 
             # 거래금액 추출 (태그명: dealAmount)
-            amount_elem = latest.find('dealAmount')
+            amount_elem = target_item.find('dealAmount')
 
             if amount_elem is None or not amount_elem.text:
                 logger.warning(f"  ✗ {deal_ymd}월: 거래금액 없음")
@@ -167,7 +216,11 @@ def fetch_recent_market_price(address: str) -> Optional[MarketPriceResult]:
                 logger.warning(f"  ✗ {deal_ymd}월: 거래금액 변환 실패 ({amount_raw})")
                 continue
 
-            logger.info(f"  ✓ {deal_ymd}월 거래 발견: {recent_price:,.0f}만원")
+            # 매칭된 아파트명 로그 출력
+            apt_name_elem = target_item.find('아파트') or target_item.find('aptNm')
+            matched_apt_name = apt_name_elem.text.strip() if apt_name_elem is not None and apt_name_elem.text else "아파트명 확인 불가"
+
+            logger.info(f"  ✓ {deal_ymd}월 거래 발견: {matched_apt_name} - {recent_price:,.0f}만원")
 
             return MarketPriceResult(
                 market_price=recent_price,

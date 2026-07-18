@@ -410,14 +410,14 @@ def analyze_risk(state: ContractState) -> ContractState:
         if "압류" not in " ".join(risk_items):  # 중복 방지
             risk_items.append("⚠️ 압류·가압류·가처분이 감지되었습니다. 계약 전 반드시 전문가와 상담하세요.")
         print(f"[DEBUG] nodes.py - 압류 감지 → risk_level='위험', risk_ratio=None")
-    elif max_claim_amount:
+    elif max_claim_amount and max_claim_amount > 0:
         # 근저당이 확인된 경우: 정확한 비율은 계약서의 보증금이 확정된 뒤(F1)에 계산하고,
         # Phase1에서는 근저당 설정 사실만 안내한다.
-        risk_items = risk_items + [
-            f"근저당이 설정되어 있습니다 (채권최고액 약 {float(max_claim_amount):,.0f}원). "
-            "정확한 위험 비율은 계약서 검토 후 종합 분석 단계에서 확인할 수 있어요."
-        ]
-        print(f"[DEBUG] nodes.py - max_claim_amount 확인됨, 비율 계산은 final-analysis로 이연")
+        risk_item_text = f"근저당이 설정되어 있습니다 (채권최고액 약 {float(max_claim_amount):,.0f}원). " \
+                         "정확한 위험 비율은 계약서 검토 후 종합 분석 단계에서 확인할 수 있어요."
+        risk_items = risk_items + [risk_item_text]
+        print(f"[DEBUG] nodes.py - max_claim_amount 확인됨: {max_claim_amount}원")
+        print(f"[DEBUG] nodes.py - risk_items에 추가: {risk_item_text}")
     else:
         # 압류도 없고 채권최고액도 추출되지 않은 경우
         print(f"[DEBUG] nodes.py - max_claim_amount 없음, seizure_detected=False")
@@ -756,16 +756,25 @@ def summarize_contract(state: ContractState) -> ContractState:
     # 보증금 저장 (전세가율 계산용)
     # LLM이 파싱한 보증금에서 숫자만 추출하여 저장
     deposit_text = parsed.get("deposit", "")
+    print(f"[DEBUG] nodes.py - parsed.get('deposit'): '{deposit_text}'")
+
     if deposit_text and deposit_text != "확인 어려움":
         # "2억 3천만원" 같은 텍스트에서 숫자만 추출
         # 패턴: 숫자+콤마 조합 (예: "230,000,000")
         deposit_match = re.search(r'([0-9,]+)', deposit_text)
         if deposit_match:
             deposit_raw = deposit_match.group(1).replace(",", "")
+            print(f"[DEBUG] nodes.py - deposit_raw (콤마 제거): '{deposit_raw}'")
             if deposit_raw.isdigit():
                 # 만원 단위로 변환하여 저장 (전세가율 계산 시 market_price와 단위 통일)
                 state["deposit_amount"] = float(deposit_raw) / 10000
-                print(f"[DEBUG] State 저장 - deposit_amount: {state['deposit_amount']}만원 (원본: {deposit_text})")
+                print(f"[DEBUG] nodes.py - State 저장 deposit_amount: {state['deposit_amount']}만원 (원본: {deposit_text})")
+            else:
+                print(f"[WARNING] nodes.py - deposit_raw가 숫자가 아님: '{deposit_raw}'")
+        else:
+            print(f"[WARNING] nodes.py - deposit_text에서 숫자 패턴을 찾지 못함: '{deposit_text}'")
+    else:
+        print(f"[WARNING] nodes.py - deposit_text가 비어있거나 '확인 어려움': '{deposit_text}'")
 
     # ========== State에 날짜 정보 저장 (D-Day 계산용) ==========
     # 잔금 지급일
@@ -1300,14 +1309,48 @@ def estimate_guarantee_insurance(state: ContractState) -> dict:
     else:
         needs_check.append("건축물대장 조회에 실패해 위반건축물 여부를 확인하지 못했어요")
 
-    # 4. 소유자 일치 확인
-    cross_check_result = state.get("cross_check_result", "")
-    if cross_check_result:
-        if "불일치" in cross_check_result or "다릅니다" in cross_check_result:
-            confirmed.append("등기부등본 소유자와 계약서 임대인의 이름이 일치하지 않습니다")
-            risk_count += 1
-        else:
+    # 4. 교차검증 결과 확인 (이름, 주민번호, 주소)
+    cross_check_items = state.get("cross_check_items")
+    if cross_check_items and isinstance(cross_check_items, dict):
+        # cross_check_items: {
+        #   "owner": {"status": "일치" | "불일치" | "비교불가", "registry_value": "...", "contract_value": "..."},
+        #   "rrn": {"status": "일치", ...},
+        #   "address": {"status": "일치", ...}
+        # }
+
+        owner_info = cross_check_items.get("owner", {})
+        rrn_info = cross_check_items.get("rrn", {})
+        address_info = cross_check_items.get("address", {})
+
+        # 이름 확인
+        owner_status = owner_info.get("status", "비교불가")
+        if owner_status == "일치":
             confirmed.append("등기부등본 소유자와 계약서 임대인의 이름이 일치합니다")
+        elif owner_status == "불일치":
+            confirmed.append("등기부등본 소유자와 계약서 임대인의 이름이 일치하지 않습니다")
+            risk_count += 2  # 이름 불일치는 심각
+        else:
+            needs_check.append("소유자·임대인 이름 정보를 확인하지 못했어요")
+
+        # 주민번호 확인
+        rrn_status = rrn_info.get("status", "비교불가")
+        if rrn_status == "일치":
+            confirmed.append("주민등록번호 앞자리가 일치합니다")
+        elif rrn_status == "불일치":
+            confirmed.append("주민등록번호 앞자리가 일치하지 않습니다")
+            risk_count += 2  # 주민번호 불일치는 심각
+        else:
+            needs_check.append("주민등록번호 앞자리 정보를 확인하지 못했어요")
+
+        # 주소 확인
+        address_status = address_info.get("status", "비교불가")
+        if address_status == "일치":
+            confirmed.append("등기부등본과 계약서의 부동산 주소가 일치합니다")
+        elif address_status == "불일치":
+            confirmed.append("등기부등본과 계약서의 부동산 주소가 일치하지 않습니다")
+            risk_count += 1  # 주소 불일치는 중간 정도 위험
+        else:
+            needs_check.append("부동산 주소 정보를 확인하지 못했어요")
     else:
         needs_check.append("소유자·임대인 교차검증이 아직 완료되지 않았어요")
 

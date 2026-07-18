@@ -383,7 +383,7 @@
     let priceText = "분석 후 표시됩니다";
     if (marketData && marketData.detail) {
       // 출처 정보 추가
-      priceText = `${marketData.detail}<br><small style="color: #6B7280; font-size: 11px; margin-top: 6px; display: block;">출처: 국토교통부 실거래가 공개시스템</small>`;
+      priceText = `${marketData.detail}<br><small style="color: #6B7280; font-size: 11px; margin-top: 6px; display: block; text-align: right;">출처: 국토교통부 실거래가 공개시스템</small>`;
     } else if (registryData.address) {
       // 주소는 확인됐지만 국토부 실거래가 API 조회에 실패한 경우 (market_data === null)
       priceText = "최근 매매 실거래가를 조회할 수 없습니다";
@@ -805,15 +805,25 @@
       return `${parseInt(amount).toLocaleString()}원`;
     };
 
+    // 계약기간 값 생성 (종료일을 회색으로 표시)
+    let periodValue;
+    if (details.period_start && details.period_end) {
+      periodValue = `${details.period_start} ~ <span style="color: #9CA3AF;">${details.period_end}</span>`;
+    } else if (details.period_end) {
+      periodValue = `<span style="color: #9CA3AF;">~ ${details.period_end}</span>`;
+    } else {
+      periodValue = '확인 필요';
+    }
+
     // 표 데이터 구성
     const rows = [
       { icon: '🏠', label: '계약 유형', value: details.contract_type || '확인 필요' },
       { icon: '📍', label: '계약 주소', value: details.address || '확인 필요' },
       { icon: '💰', label: '보증금', value: formatAmount(details.deposit) },
       { icon: '📗', label: '월세', value: details.monthly_rent === '0' ? '없음 (전세)' : formatAmount(details.monthly_rent) },
-      { icon: '📅', label: '계약기간', value: details.period_start && details.period_end ? `${details.period_start} ~ ${details.period_end}` : (details.period_end || '확인 필요') },
+      { icon: '📅', label: '계약기간', value: periodValue, isHtml: true },
       { icon: '📆', label: '잔금 지급일', value: details.balance_date || '확인 필요' },
-      { icon: '🔑', label: '입주일', value: details.move_in_date || '확인 필요' },
+      { icon: '🔑', label: '입주일', value: details.period_start || '확인 필요' },
       { icon: '👤', label: '임대인', value: details.landlord_name || '확인 필요' },
       { icon: '👥', label: '임차인', value: details.tenant_name || '확인 필요' },
       { icon: '📋', label: '특약사항', value: specialTermsCount > 0 ? `${specialTermsCount}건` : '없음' },
@@ -853,6 +863,9 @@
 
     rows.forEach((row, index) => {
       const isLast = index === rows.length - 1;
+      // isHtml 플래그가 있으면 HTML 그대로 렌더링, 없으면 이스케이프
+      const displayValue = row.isHtml ? row.value : escapeHtml(row.value);
+
       html += `
         <div style="
           display: flex;
@@ -877,7 +890,7 @@
             font-weight: 500;
             word-break: break-word;
           ">
-            ${escapeHtml(row.value)}
+            ${displayValue}
           </div>
         </div>
       `;
@@ -1596,8 +1609,8 @@
   // ============================================
 
   // Step Wizard(1~7)는 4-Phase 구조에 대응합니다.
-  // Step 1-2: Phase 1 (등기부등본), Step 3-5: Phase 2 (계약서), Step 6: Phase 3 (체크리스트), Step 7: Phase 4 (리포트)
-  const STEP_TO_PHASE = { 1: 1, 2: 1, 3: 2, 4: 2, 5: 2, 6: 3, 7: 4 };
+  // Step 1-2: Phase 1 (등기부등본), Step 3-5: Phase 2 (계약서), Step 5.5: 날짜 선택, Step 6: Phase 3 (체크리스트), Step 7: Phase 4 (리포트)
+  const STEP_TO_PHASE = { 1: 1, 2: 1, 3: 2, 4: 2, 5: 2, 5.5: 2, 6: 3, 7: 4 };
 
   function goToStep(stepNumber) {
     // 모든 Step 숨기기
@@ -1759,17 +1772,14 @@
 
   // Step Progress Bar 클릭 이벤트 초기화
   function initStepProgress() {
+    // 사용자가 진행단계를 임의로 클릭하여 이동하는 것을 방지
+    // 단계는 순차적으로만 진행되어야 하므로 클릭 이벤트를 등록하지 않음
+    // (이전 버전에서는 클릭 가능했으나, 사용자 경험 개선을 위해 비활성화)
+
+    // 모든 step 요소에 클릭 불가 스타일 적용
     document.querySelectorAll('.step').forEach(stepEl => {
-      stepEl.addEventListener('click', () => {
-        const phaseIndex = Number(stepEl.dataset.phaseIndex);
-        if (phaseIndex) {
-          // Phase 번호를 Step 번호로 변환
-          // Phase 1 -> Step 1, Phase 2 -> Step 3, Phase 3 -> Step 6
-          const PHASE_TO_STEP = { 1: 1, 2: 3, 3: 6 };
-          const stepNumber = PHASE_TO_STEP[phaseIndex] || 1;
-          goToStep(stepNumber);
-        }
-      });
+      stepEl.style.cursor = 'default';
+      stepEl.style.pointerEvents = 'none';
     });
   }
 
@@ -1790,17 +1800,23 @@
     if (step4Next) step4Next.addEventListener('click', performFinalAnalysisAndGoToStep5);
     if (step4Prev) step4Prev.addEventListener('click', () => goToStep(3));
 
-    // Step 5 버튼 (최종 분석 결과 → 체크리스트)
+    // Step 5 버튼 (최종 분석 결과 → 날짜 선택)
     const step5Next = document.getElementById('step-5-next-btn');
     const step5Prev = document.getElementById('step-5-prev-btn');
-    if (step5Next) step5Next.addEventListener('click', loadChecklistAndGoToStep6);
+    if (step5Next) step5Next.addEventListener('click', goToStep5_5);
     if (step5Prev) step5Prev.addEventListener('click', () => goToStep(4));
+
+    // Step 5.5 버튼 (날짜 선택 → 체크리스트)
+    const step5_5Next = document.getElementById('step-5-5-next-btn');
+    const step5_5Prev = document.getElementById('step-5-5-prev-btn');
+    if (step5_5Next) step5_5Next.addEventListener('click', loadChecklistWithDateAndGoToStep6);
+    if (step5_5Prev) step5_5Prev.addEventListener('click', () => goToStep(5));
 
     // Step 6 버튼 (체크리스트 → 리포트)
     const step6Next = document.getElementById('step-6-next-btn');
     const step6Prev = document.getElementById('step-6-prev-btn');
     if (step6Next) step6Next.addEventListener('click', () => goToStep(7));
-    if (step6Prev) step6Prev.addEventListener('click', () => goToStep(5));
+    if (step6Prev) step6Prev.addEventListener('click', () => goToStep5_5WithoutReset());
 
     // 계약서 업로드 버튼
     const contractUploadBtn = document.getElementById('contract-upload-submit-btn');
@@ -1843,11 +1859,10 @@
     // 1. 전세가율 업데이트
     const jeonseRatioPercentage = document.getElementById('jeonse-ratio-percentage');
     const jeonseRatioBadge = document.getElementById('jeonse-ratio-badge');
-    const jeonseRatioIndicator = document.getElementById('jeonse-ratio-bar-indicator');
 
     if (jeonseRatioPercentage && risk_analysis.jeonse_ratio !== null) {
       jeonseRatioPercentage.textContent = risk_analysis.jeonse_ratio.toFixed(1) + '%';
-      jeonseRatioPercentage.style.color = getRiskColor(risk_analysis.jeonse_ratio);
+      // 배경색 반영을 위해 색상은 고정
     }
 
     if (jeonseRatioBadge && risk_analysis.jeonse_level) {
@@ -1858,20 +1873,14 @@
       else jeonseRatioBadge.classList.add('risk-safe');
     }
 
-    if (jeonseRatioIndicator && risk_analysis.jeonse_ratio !== null) {
-      const position = Math.min(risk_analysis.jeonse_ratio, 100);
-      jeonseRatioIndicator.style.left = position + '%';
-    }
-
     // 2. 위험비율 업데이트
     const riskRatioPercentage = document.getElementById('risk-ratio-percentage');
     const riskRatioBadge = document.getElementById('risk-ratio-badge');
-    const riskRatioIndicator = document.getElementById('risk-ratio-bar-indicator');
     const finalRiskNote = document.getElementById('final-risk-note');
 
     if (riskRatioPercentage && risk_analysis.risk_ratio !== null) {
       riskRatioPercentage.textContent = risk_analysis.risk_ratio.toFixed(1) + '%';
-      riskRatioPercentage.style.color = getRiskColor(risk_analysis.risk_ratio);
+      // 배경색 반영을 위해 색상은 고정
     }
 
     if (riskRatioBadge && risk_analysis.risk_level) {
@@ -1882,44 +1891,62 @@
       else riskRatioBadge.classList.add('risk-safe');
     }
 
-    if (riskRatioIndicator && risk_analysis.risk_ratio !== null) {
-      const position = Math.min(risk_analysis.risk_ratio, 100);
-      riskRatioIndicator.style.left = position + '%';
-    }
-
     if (finalRiskNote) {
-      finalRiskNote.textContent = risk_analysis.detail || '실거래가 정보를 확인할 수 없습니다.';
+      // 줄바꿈(\n)을 <br>로 변환하여 HTML로 렌더링
+      const detailText = risk_analysis.detail || '실거래가 정보를 확인할 수 없습니다.';
+      finalRiskNote.innerHTML = detailText.replace(/\n/g, '<br>');
     }
 
-    // 2. 보증보험 가입예상 업데이트
+    // 3. 보증보험 가입예상 업데이트
     const insuranceLevelBadge = document.getElementById('insurance-level-badge');
     const insuranceConfirmedList = document.getElementById('insurance-confirmed-list');
     const insuranceNeedsCheckList = document.getElementById('insurance-needs-check-list');
     const insuranceDisclaimer = document.getElementById('insurance-disclaimer');
 
-    if (insuranceLevelBadge) {
-      insuranceLevelBadge.textContent = insurance_estimate.insurance_level;
+    if (insuranceLevelBadge && insurance_estimate) {
+      const level = insurance_estimate.level || insurance_estimate.insurance_level;
+
+      // 배지 텍스트 및 아이콘
+      let badgeText = '';
+      if (level === '높음') {
+        badgeText = '🟢 가입 가능성이 높습니다';
+      } else if (level === '보통') {
+        badgeText = '🟡 추가 확인이 필요합니다';
+      } else {
+        badgeText = '🔴 가입이 어려울 가능성이 있습니다';
+      }
+
+      insuranceLevelBadge.textContent = badgeText;
       insuranceLevelBadge.className = 'risk-badge';
-      if (insurance_estimate.insurance_level === '높음') insuranceLevelBadge.classList.add('risk-safe');
-      else if (insurance_estimate.insurance_level === '보통') insuranceLevelBadge.classList.add('risk-caution');
+      if (level === '높음') insuranceLevelBadge.classList.add('risk-safe');
+      else if (level === '보통') insuranceLevelBadge.classList.add('risk-caution');
       else insuranceLevelBadge.classList.add('risk-danger');
     }
 
-    if (insuranceConfirmedList) {
-      insuranceConfirmedList.innerHTML = insurance_estimate.reasons
+    if (insuranceConfirmedList && insurance_estimate) {
+      const confirmed = insurance_estimate.confirmed || insurance_estimate.reasons || [];
+      insuranceConfirmedList.innerHTML = confirmed
         .map(r => `<li class="check-ok">✔ ${r}</li>`)
         .join('');
     }
 
-    if (insuranceNeedsCheckList) {
-      insuranceNeedsCheckList.innerHTML = '<li class="check-warn">⚠ 보험사에 직접 문의하여 최종 확인이 필요합니다</li>';
+    if (insuranceNeedsCheckList && insurance_estimate) {
+      const needsCheck = insurance_estimate.needs_check || [];
+      if (needsCheck.length > 0) {
+        insuranceNeedsCheckList.innerHTML = needsCheck
+          .map(r => `<li class="check-warn">⚠ ${r}</li>`)
+          .join('');
+      } else {
+        insuranceNeedsCheckList.innerHTML = '<li class="check-warn">⚠ 보험사에 직접 문의하여 최종 확인이 필요합니다</li>';
+      }
     }
 
-    if (insuranceDisclaimer) {
-      insuranceDisclaimer.textContent = insurance_estimate.notice;
+    if (insuranceDisclaimer && insurance_estimate) {
+      const disclaimer = insurance_estimate.disclaimer || insurance_estimate.notice || '이 판정은 참고용이며, 실제 보험 가입 가능 여부는 보증기관의 심사 결과에 따라 달라질 수 있습니다.';
+      insuranceDisclaimer.textContent = disclaimer;
     }
 
-    // 3. AI 종합의견 업데이트
+    // 4. AI 종합의견 업데이트
     const finalOpinionText = document.getElementById('final-opinion-text');
     if (finalOpinionText) {
       finalOpinionText.textContent = final_opinion;
@@ -1955,6 +1982,323 @@
       '낮음': 'background: #fee2e2; color: #991b1b;'
     };
     return styles[level] || 'background: #f3f4f6; color: #374151;';
+  }
+
+  // ============================================
+  // Step 5.5: 계약 완료 날짜 선택
+  // ============================================
+
+  function goToStep5_5() {
+    // Step 5.5로 이동
+    goToStep(5.5);
+
+    // 날짜 선택기 초기화 (오늘 날짜로 설정)
+    const dateInput = document.getElementById('contract-completion-date');
+    if (dateInput && !dateInput.value) {
+      const today = new Date();
+      const yyyy = today.getFullYear();
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const dd = String(today.getDate()).padStart(2, '0');
+      dateInput.value = `${yyyy}-${mm}-${dd}`;
+    }
+  }
+
+  function goToStep5_5WithoutReset() {
+    // 날짜를 리셋하지 않고 Step 5.5로 돌아가기
+    goToStep(5.5);
+  }
+
+  async function loadChecklistWithDateAndGoToStep6() {
+    const dateInput = document.getElementById('contract-completion-date');
+    if (!dateInput || !dateInput.value) {
+      alert('계약 완료 날짜를 선택해주세요.');
+      return;
+    }
+
+    const contractDate = dateInput.value;
+    console.log('[Step 5.5] 선택된 계약 완료일:', contractDate);
+
+    try {
+      setLoading(true, '계약 후 일정을 계산하고 있습니다...');
+
+      // 선택된 날짜 기준으로 D-Day 계산
+      const deadlines = calculateDeadlines(contractDate);
+
+      // 사이드바에 D-Day 카운터 표시
+      renderDDayCounter(deadlines);
+
+      // Step 6에 가이드 컨텐츠 렌더링
+      renderChecklistGuideFromTemplate(deadlines);
+
+      // Step 6으로 이동
+      goToStep(6);
+    } catch (e) {
+      alert('일정 계산 중 오류가 발생했습니다: ' + e.message);
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // 계약 완료일 기준으로 주요 일정 계산
+  function calculateDeadlines(contractDateStr) {
+    const contractDate = new Date(contractDateStr);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const deadlines = [];
+
+    // 1. 전입신고: 계약일(입주일로 간주) + 14일
+    const jeoninDate = new Date(contractDate);
+    jeoninDate.setDate(jeoninDate.getDate() + 14);
+    const jeoninDDay = Math.ceil((jeoninDate - today) / (1000 * 60 * 60 * 24));
+
+    deadlines.push({
+      name: '전입신고',
+      date: jeoninDate,
+      dday: jeoninDDay,
+      description: '입주 후 14일 이내',
+      priority: 'high'
+    });
+
+    // 2. 확정일자/계약신고: 계약일 + 30일
+    const hwakjeongDate = new Date(contractDate);
+    hwakjeongDate.setDate(hwakjeongDate.getDate() + 30);
+    const hwakjeongDDay = Math.ceil((hwakjeongDate - today) / (1000 * 60 * 60 * 24));
+
+    deadlines.push({
+      name: '확정일자·계약신고',
+      date: hwakjeongDate,
+      dday: hwakjeongDDay,
+      description: '계약일로부터 30일 이내',
+      priority: 'medium'
+    });
+
+    // 3. 보증보험: 이사 전까지 (계약일 + 30일로 가정)
+    const insuranceDate = new Date(contractDate);
+    insuranceDate.setDate(insuranceDate.getDate() + 30);
+    const insuranceDDay = Math.ceil((insuranceDate - today) / (1000 * 60 * 60 * 24));
+
+    deadlines.push({
+      name: '보증보험 가입',
+      date: insuranceDate,
+      dday: insuranceDDay,
+      description: '계약 후 ~ 이사 전',
+      priority: 'low'
+    });
+
+    return deadlines;
+  }
+
+  // guide.html 컨텐츠를 현재 테마에 맞게 렌더링
+  function renderChecklistGuideFromTemplate(deadlines) {
+    const step6Panel = document.getElementById('step-6-panel');
+    if (!step6Panel) return;
+
+    const html = `
+      <div class="card" style="background: linear-gradient(to bottom, #F9FAFB 0%, #FFFFFF 100%); margin-bottom: 24px;">
+        <div style="text-center: center; margin-bottom: 12px;">
+          <span style="display: inline-block; background: #DBEAFE; color: #1E40AF; font-size: 12px; font-weight: 700; padding: 6px 14px; border-radius: 20px; margin-bottom: 12px;">계약 후 체크리스트</span>
+          <h2 style="font-size: 28px; font-weight: 800; margin: 0 0 8px 0; color: #111827;">계약 후 일정</h2>
+          <p style="font-size: 15px; color: #6B7280; margin: 0;">입주부터 보증보험 가입까지, 놓치면 안 되는 절차를 순서대로 안내해 드려요.</p>
+        </div>
+      </div>
+
+      <!-- 타임라인 -->
+      <div class="card" style="padding: 32px; margin-bottom: 24px; background: white; border: 2px solid #E5E7EB;">
+        <div style="display: flex; justify-content: space-between; align-items: start; position: relative;">
+          <div style="position: absolute; left: 60px; right: 60px; top: 20px; height: 2px; background: #E5E7EB; z-index: 0;"></div>
+
+          <div style="flex: 1; display: flex; flex-direction: column; align-items: center; background: white; z-index: 1;">
+            <div style="width: 40px; height: 40px; border-radius: 50%; border: 3px solid #2563EB; background: #2563EB; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; margin-bottom: 12px;">1</div>
+            <div style="font-size: 14px; font-weight: 700; color: #1F2937; margin-bottom: 4px;">입주</div>
+            <div style="font-size: 12px; color: #6B7280;">계약 시작</div>
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; align-items: center; background: white; z-index: 1;">
+            <div style="width: 40px; height: 40px; border-radius: 50%; border: 3px solid #2563EB; background: #2563EB; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; margin-bottom: 12px;">2</div>
+            <div style="font-size: 14px; font-weight: 700; color: #1F2937; margin-bottom: 4px;">전입신고</div>
+            <div style="font-size: 12px; color: #6B7280;">이사 당일 즉시</div>
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; align-items: center; background: white; z-index: 1;">
+            <div style="width: 40px; height: 40px; border-radius: 50%; border: 3px solid #2563EB; background: #2563EB; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; margin-bottom: 12px;">3</div>
+            <div style="font-size: 14px; font-weight: 700; color: #1F2937; margin-bottom: 4px;">확정일자·신고</div>
+            <div style="font-size: 12px; color: #6B7280;">계약일로부터 30일 이내</div>
+          </div>
+          <div style="flex: 1; display: flex; flex-direction: column; align-items: center; background: white; z-index: 1;">
+            <div style="width: 40px; height: 40px; border-radius: 50%; border: 3px solid #2563EB; background: #2563EB; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; margin-bottom: 12px;">4</div>
+            <div style="font-size: 14px; font-weight: 700; color: #1F2937; margin-bottom: 4px;">보증보험 가입</div>
+            <div style="font-size: 12px; color: #6B7280;">계약 후 ~ 이사 전</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1. 전입신고 -->
+      <div class="card" style="margin-bottom: 24px;">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+          <div style="width: 32px; height: 32px; border-radius: 50%; background: #1F2937; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px;">1</div>
+          <h3 style="font-size: 20px; font-weight: 800; margin: 0; color: #1F2937;">전입신고</h3>
+          <span style="background: #FEE2E2; color: #DC2626; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 12px;">필수</span>
+        </div>
+        <p style="font-size: 14px; color: #4B5563; margin: 0 0 16px 44px; line-height: 1.6;">
+          입주를 마쳤다면 가능한 한 즉시 전입신고를 하시길 바랍니다. 전입신고를 통해 비로소 <strong style="color: #1F2937;">대항력</strong>이 생깁니다.
+        </p>
+
+        <div style="margin-left: 44px; background: white; border: 1px solid #E5E7EB; border-radius: 10px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+          <div style="font-size: 11px; font-weight: 700; color: #9CA3AF; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px;">기한</div>
+          <div style="font-size: 20px; font-weight: 800; color: #2563EB; margin-bottom: 16px;">
+            이사한 날로부터 14일 이내 <span style="color: #1F2937;">(가능한 한 이사 당일 즉시 접수)</span>
+          </div>
+          <div style="font-size: 14px; color: #4B5563; line-height: 1.6; margin-bottom: 16px;">
+            <p style="margin: 0 0 12px 0;"><strong style="color: #1F2937;">대항력이란?</strong> 집주인이 바뀌어도 "우리 전세 계약은 그대로니까, 내쫓지 말아주세요!"라고 떳떳하게 주장할 수 있는 권리입니다.</p>
+            <p style="margin: 0;">준비물: 신분증, 임대차 계약서 · 주민센터 방문 또는 정부24에서 온라인 신청</p>
+          </div>
+          <a href="https://www.gov.kr" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #2563EB; background: #EFF6FF; padding: 10px 16px; border-radius: 8px; text-decoration: none; transition: background 0.2s;">
+            🔗 정부24에서 전입신고 신청 ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- 2. 확정일자 -->
+      <div class="card" style="margin-bottom: 24px;">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+          <div style="width: 32px; height: 32px; border-radius: 50%; background: #1F2937; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px;">2</div>
+          <h3 style="font-size: 20px; font-weight: 800; margin: 0; color: #1F2937;">확정일자 · 주택임대차계약신고</h3>
+          <span style="background: #DBEAFE; color: #1E40AF; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 12px;">권장</span>
+        </div>
+        <p style="font-size: 14px; color: #4B5563; margin: 0 0 16px 44px; line-height: 1.6;">
+          집이 경매로 넘어갔을 때 <strong style="color: #1F2937;">우선변제권</strong>을 갖기 위해서는 대항력을 갖추고 확정일자를 받아야 합니다.
+        </p>
+
+        <div style="margin-left: 44px; border: 1px solid #E5E7EB; border-radius: 10px; overflow: hidden; margin-bottom: 16px;">
+          <table style="width: 100%; font-size: 13px; border-collapse: collapse;">
+            <thead style="background: #F9FAFB; border-bottom: 1px solid #E5E7EB;">
+              <tr>
+                <th style="padding: 12px; text-align: left; font-weight: 700; color: #6B7280;">구분</th>
+                <th style="padding: 12px; text-align: left; font-weight: 700; color: #6B7280;">대항력</th>
+                <th style="padding: 12px; text-align: left; font-weight: 700; color: #6B7280;">우선변제권</th>
+              </tr>
+            </thead>
+            <tbody style="background: white;">
+              <tr style="border-bottom: 1px solid #F3F4F6;">
+                <td style="padding: 12px; font-weight: 700; color: #1F2937;">목적</td>
+                <td style="padding: 12px; color: #4B5563;">거주권 보호</td>
+                <td style="padding: 12px; color: #4B5563;">보증금 우선 변제</td>
+              </tr>
+              <tr style="border-bottom: 1px solid #F3F4F6;">
+                <td style="padding: 12px; font-weight: 700; color: #1F2937;">필요 조건</td>
+                <td style="padding: 12px; color: #4B5563;">입주 + 전입신고</td>
+                <td style="padding: 12px; color: #4B5563;">입주 + 전입신고 + 확정일자</td>
+              </tr>
+              <tr>
+                <td style="padding: 12px; font-weight: 700; color: #1F2937;">효력</td>
+                <td style="padding: 12px; color: #4B5563;">새로운 소유자에게도 임차권 주장 가능</td>
+                <td style="padding: 12px; color: #4B5563;">경매·공매 시 후순위 채권자보다 우선하여 보증금 변제 가능</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="margin-left: 44px; background: white; border: 1px solid #E5E7EB; border-radius: 10px; padding: 20px;">
+          <p style="font-size: 14px; color: #4B5563; margin: 0 0 8px 0; line-height: 1.6;">
+            보증금 6천만 원 또는 월세 30만 원을 초과하는 계약은 <strong style="color: #1F2937;">계약일로부터 30일 이내에 주택임대차계약신고</strong>가 필요합니다.
+          </p>
+          <p style="font-size: 14px; color: #4B5563; margin: 0 0 12px 0; line-height: 1.6;">
+            신고하면 자동으로 확정일자가 부여되어 별도 신청이 불필요합니다.
+          </p>
+          <a href="https://rtms.molit.go.kr/main/main.do" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #2563EB; background: #EFF6FF; padding: 10px 16px; border-radius: 8px; text-decoration: none;">
+            🔗 부동산거래관리시스템 바로가기 ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- 3. 전세보증금 반환보증 -->
+      <div class="card" style="margin-bottom: 24px;">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+          <div style="width: 32px; height: 32px; border-radius: 50%; background: #1F2937; color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px;">3</div>
+          <h3 style="font-size: 20px; font-weight: 800; margin: 0; color: #1F2937;">전세보증금 반환보증</h3>
+        </div>
+        <p style="font-size: 14px; color: #4B5563; margin: 0 0 16px 44px; line-height: 1.6;">
+          전세 계약 종료 시 보증금을 돌려받지 못하는 경우를 대비한 보증상품입니다. 안전한 계약을 했더라도 혹시 모를 사태에 대비하는 것이 현명합니다.
+        </p>
+
+        <div style="margin-left: 44px; background: white; border: 1px solid #E5E7EB; border-radius: 10px; padding: 20px; margin-bottom: 16px;">
+          <h4 style="font-size: 15px; font-weight: 800; margin: 0 0 8px 0; color: #1F2937;">가입 권장 시기</h4>
+          <p style="font-size: 14px; color: #4B5563; margin: 0 0 16px 0;">계약 후 ~ 이사 전</p>
+
+          <h4 style="font-size: 15px; font-weight: 800; margin: 0 0 12px 0; color: #1F2937;">보증기관</h4>
+          <div style="border: 1px solid #E5E7EB; border-radius: 8px; overflow: hidden;">
+            <table style="width: 100%; font-size: 13px; border-collapse: collapse;">
+              <thead style="background: #F9FAFB; border-bottom: 1px solid #E5E7EB;">
+                <tr>
+                  <th style="padding: 12px; text-align: left; font-weight: 700; color: #6B7280;">약칭</th>
+                  <th style="padding: 12px; text-align: left; font-weight: 700; color: #6B7280;">정식 명칭</th>
+                  <th style="padding: 12px; text-align: left; font-weight: 700; color: #6B7280;">바로가기</th>
+                </tr>
+              </thead>
+              <tbody style="background: white;">
+                <tr style="border-bottom: 1px solid #F3F4F6;">
+                  <td style="padding: 12px; font-weight: 700; color: #1F2937;">HUG</td>
+                  <td style="padding: 12px; color: #4B5563;">주택도시보증공사</td>
+                  <td style="padding: 12px;"><a href="https://www.khug.or.kr" target="_blank" style="font-size: 12px; font-weight: 700; color: #2563EB; background: #EFF6FF; padding: 6px 12px; border-radius: 12px; text-decoration: none;">🔗 khug.or.kr ↗</a></td>
+                </tr>
+                <tr style="border-bottom: 1px solid #F3F4F6;">
+                  <td style="padding: 12px; font-weight: 700; color: #1F2937;">SGI</td>
+                  <td style="padding: 12px; color: #4B5563;">서울보증보험</td>
+                  <td style="padding: 12px;"><a href="https://www.sgic.co.kr" target="_blank" style="font-size: 12px; font-weight: 700; color: #2563EB; background: #EFF6FF; padding: 6px 12px; border-radius: 12px; text-decoration: none;">🔗 sgic.co.kr ↗</a></td>
+                </tr>
+                <tr>
+                  <td style="padding: 12px; font-weight: 700; color: #1F2937;">HF</td>
+                  <td style="padding: 12px; color: #4B5563;">한국주택금융공사</td>
+                  <td style="padding: 12px;"><a href="https://www.hf.go.kr" target="_blank" style="font-size: 12px; font-weight: 700; color: #2563EB; background: #EFF6FF; padding: 6px 12px; border-radius: 12px; text-decoration: none;">🔗 hf.go.kr ↗</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="margin-left: 44px; display: flex; gap: 12px; background: #F0FDF4; border-radius: 10px; padding: 16px;">
+          <span style="font-size: 20px;">💡</span>
+          <p style="font-size: 13px; color: #4B5563; margin: 0; line-height: 1.6;">
+            보증금, 기간, 위험도에 따라 보증료가 달라지며, 보증금의 약 0.1~0.2% 수준입니다. <strong style="color: #1F2937;">청년, 신혼부부</strong> 등의 경우 할인혜택이 존재하니 확인해 보세요.
+          </p>
+        </div>
+      </div>
+
+      <!-- 도움 받을 곳 -->
+      <div class="card" style="background: #F9FAFB;">
+        <h4 style="font-size: 16px; font-weight: 700; margin: 0 0 12px 0; color: #1F2937;">도움 받을 곳</h4>
+        <p style="font-size: 13px; color: #6B7280; margin: 0 0 16px 0;">주택 임대차와 관련하여 알기 어렵고 의심스러우면 계약하시기 전에 아래의 전문 상담 기관에 상담하시길 바랍니다.</p>
+        <div style="background: white; border: 1px solid #E5E7EB; border-radius: 10px; padding: 20px;">
+          <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 12px 0; border-bottom: 1px solid #F3F4F6;">
+            <span style="font-size: 14px; font-weight: 700; color: #1F2937; min-width: 150px;">대한법률구조공단</span>
+            <a href="tel:132" style="font-size: 12px; font-weight: 700; color: #2563EB; background: #EFF6FF; padding: 6px 12px; border-radius: 12px; text-decoration: none;">📞 국번없이 132</a>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 12px 0;">
+            <span style="font-size: 14px; font-weight: 700; color: #1F2937; min-width: 150px;">한국부동산원 임대차 상담</span>
+            <a href="tel:1644-5599" style="font-size: 12px; font-weight: 700; color: #2563EB; background: #EFF6FF; padding: 6px 12px; border-radius: 12px; text-decoration: none;">📞 1644-5599</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- 법적 근거 -->
+      <div style="border-top: 1px solid #E5E7EB; padding-top: 20px; margin-top: 24px;">
+        <p style="font-size: 12px; color: #9CA3AF; margin: 0 0 8px 0; line-height: 1.6;">법적 근거: 주택임대차보호법(대항력·우선변제권), 부동산 거래신고 등에 관한 법률(주택임대차계약신고)</p>
+        <p style="font-size: 12px; color: #9CA3AF; margin: 0; line-height: 1.6;">이 자료는 서울특별시 발간 「전세 계약, 두렵지 않아요 - 전세 사기 예방 A to Z」의 내용을 바탕으로 한 요약이며, 실제 절차는 계약 조건에 따라 달라질 수 있습니다. 구체적인 사안은 전문 상담 기관에 확인하시기 바랍니다.</p>
+      </div>
+
+      <div class="wizard-actions" style="margin-top: 32px;">
+        <button type="button" class="btn btn-secondary" id="step-6-prev-btn">← 날짜 재설정</button>
+        <button type="button" class="btn btn-primary" id="step-6-next-btn">리포트 생성 →</button>
+      </div>
+    `;
+
+    step6Panel.innerHTML = html;
+
+    // 버튼 이벤트 리스너 다시 연결
+    const step6Next = document.getElementById('step-6-next-btn');
+    const step6Prev = document.getElementById('step-6-prev-btn');
+    if (step6Next) step6Next.addEventListener('click', () => goToStep(7));
+    if (step6Prev) step6Prev.addEventListener('click', () => goToStep5_5WithoutReset());
   }
 
   // ============================================
@@ -1999,7 +2343,7 @@
       return;
     }
 
-    let html = '<h3 class="card-title" style="font-size: 20px; font-weight: 700; margin-bottom: 20px;">계약 진행 체크리스트</h3>';
+    let html = '<h3 class="card-title" style="font-size: 20px; font-weight: 700; margin-bottom: 20px;">계약 진행 후 체크리스트</h3>';
 
     guide.forEach((item, index) => {
       const { procedure, schedule, required_documents, risk_if_missed } = item;
@@ -2044,7 +2388,7 @@
 
     if (!counterPanel || !counterList) return;
 
-    if (!deadlines || Object.keys(deadlines).length === 0) {
+    if (!deadlines || deadlines.length === 0) {
       counterPanel.classList.add('hidden');
       return;
     }
@@ -2052,47 +2396,46 @@
     // D-Day 카운터 표시
     counterPanel.classList.remove('hidden');
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
     let html = '';
-    for (const [procedure, dateStr] of Object.entries(deadlines)) {
-      // "notice" 키는 D-Day 카운터에 표시하지 않음
-      if (procedure === 'notice') continue;
-      if (!dateStr || dateStr === '확인 필요') continue;
-
-      // dateStr에서 날짜만 추출 (예: "2024-01-15 (D-7)" → "2024-01-15")
-      const datePart = dateStr.split(' ')[0];
-      const targetDate = new Date(datePart);
-      targetDate.setHours(0, 0, 0, 0);
-
-      const diffTime = targetDate - today;
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    deadlines.forEach(deadline => {
+      const { name, dday, date, description, priority } = deadline;
 
       let ddayText = '';
       let ddayColor = '';
+      let bgColor = '';
 
-      if (diffDays < 0) {
-        ddayText = `D+${Math.abs(diffDays)}`;
+      if (dday < 0) {
+        ddayText = `D+${Math.abs(dday)}`;
         ddayColor = '#DC2626'; // 빨강 (지남)
-      } else if (diffDays === 0) {
+        bgColor = '#FEE2E2';
+      } else if (dday === 0) {
         ddayText = 'D-Day';
         ddayColor = '#DC2626'; // 빨강 (오늘)
-      } else if (diffDays <= 7) {
-        ddayText = `D-${diffDays}`;
+        bgColor = '#FEE2E2';
+      } else if (dday <= 7) {
+        ddayText = `D-${dday}`;
         ddayColor = '#F59E0B'; // 주황 (1주일 이내)
+        bgColor = '#FEF3C7';
       } else {
-        ddayText = `D-${diffDays}`;
+        ddayText = `D-${dday}`;
         ddayColor = '#3B82F6'; // 파랑 (여유)
+        bgColor = '#EFF6FF';
       }
 
+      const dateDisplay = date.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
+
       html += `
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: white; border-radius: 8px; border: 1px solid #E5E7EB;">
-          <span style="font-size: 13px; font-weight: 600; color: #374151;">${procedure}</span>
-          <span style="font-size: 14px; font-weight: 700; color: ${ddayColor};">${ddayText}</span>
+        <div style="padding: 12px 14px; background: ${bgColor}; border-radius: 8px; border: 1px solid ${ddayColor};">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+            <span style="font-size: 14px; font-weight: 700; color: #1F2937;">${name}</span>
+            <span style="font-size: 16px; font-weight: 800; color: ${ddayColor};">${ddayText}</span>
+          </div>
+          <div style="font-size: 12px; color: #6B7280;">
+            ${dateDisplay} · ${description}
+          </div>
         </div>
       `;
-    }
+    });
 
     counterList.innerHTML = html;
   }
@@ -2230,10 +2573,10 @@
       renderContractDetailsTable(data.contract_details, data.clause_risks);
     }
 
-    // 계약 전 확인사항 (경고 박스)
-    if (data.contract_summary) {
-      renderChecklistWarning(data.contract_summary);
-    }
+    // 계약 전 확인사항 (경고 박스) - 제거됨
+    // if (data.contract_summary) {
+    //   renderChecklistWarning(data.contract_summary);
+    // }
 
     // 필수 기재사항
     if (data.missing_fields) {
@@ -2262,10 +2605,10 @@
       renderContractDetailsTable(data.contract_details, data.clause_risks);
     }
 
-    // 계약 전 확인사항 (경고 박스)
-    if (data.contract_summary) {
-      renderChecklistWarning(data.contract_summary);
-    }
+    // 계약 전 확인사항 (경고 박스) - 제거됨
+    // if (data.contract_summary) {
+    //   renderChecklistWarning(data.contract_summary);
+    // }
 
     // 필수 기재사항
     if (data.missing_fields) {
@@ -2317,8 +2660,71 @@
   function renderFinalAnalysis(data) {
     data = data || {};
     const riskAnalysis = data.risk_analysis || {};
-    renderRatioGauge('jeonse-ratio', riskAnalysis.jeonse_ratio, riskAnalysis.jeonse_level);
-    renderRatioGauge('risk-ratio', riskAnalysis.risk_ratio, riskAnalysis.risk_level);
+
+    // 1. 위험도 게이지 (메인) - 위험비율 기준
+    const riskRatio = riskAnalysis.risk_ratio;
+    const riskLevel = riskAnalysis.risk_level;
+    const riskPercentageEl = $("#risk-percentage-large");
+    const riskBadgeEl = $("#risk-badge");
+    const riskBarIndicatorEl = $("#risk-bar-indicator");
+
+    const riskNum = Number(riskRatio);
+    const hasRiskRatio = riskRatio !== null && riskRatio !== undefined && !isNaN(riskNum);
+
+    if (riskPercentageEl) {
+      riskPercentageEl.textContent = hasRiskRatio ? riskNum.toFixed(1) + "%" : "--";
+    }
+    if (riskBarIndicatorEl) {
+      riskBarIndicatorEl.style.left = (hasRiskRatio ? Math.min(Math.max(riskNum, 0), 100) : 0) + "%";
+    }
+    if (riskBadgeEl) {
+      riskBadgeEl.textContent = riskLevel || "계산 대기";
+      const tone = riskToneVars(riskLevel);
+      riskBadgeEl.style.background = tone ? tone.bg : "";
+      riskBadgeEl.style.color = tone ? tone.color : "";
+    }
+
+    // 2. 전세가율 상세 정보
+    const jeonseRatio = riskAnalysis.jeonse_ratio;
+    const jeonseNum = Number(jeonseRatio);
+    const hasJeonseRatio = jeonseRatio !== null && jeonseRatio !== undefined && !isNaN(jeonseNum);
+
+    const jeonsePercentageEl = $("#jeonse-ratio-percentage");
+    const jeonseFormulaEl = $("#jeonse-ratio-formula");
+
+    if (jeonsePercentageEl) {
+      jeonsePercentageEl.textContent = hasJeonseRatio ? jeonseNum.toFixed(1) + "%" : "계산 불가";
+    }
+
+    // 전세가율 계산식 표시
+    if (jeonseFormulaEl && riskAnalysis.deposit_display && riskAnalysis.market_price_display) {
+      jeonseFormulaEl.textContent = `(보증금 ${riskAnalysis.deposit_display} ÷ 시세 ${riskAnalysis.market_price_display})`;
+    }
+
+    // 3. 위험비율 상세 정보 - 제거됨 (게이지로만 표시)
+    // const riskRatioPercentageEl = $("#risk-ratio-percentage");
+    // const riskRatioFormulaEl = $("#risk-ratio-formula");
+
+    // if (riskRatioPercentageEl) {
+    //   riskRatioPercentageEl.textContent = hasRiskRatio ? riskNum.toFixed(1) + "%" : "계산 불가";
+    // }
+
+    // // 위험비율 계산식 표시
+    // if (riskRatioFormulaEl && riskAnalysis.deposit_display && riskAnalysis.max_claim_display && riskAnalysis.market_price_display) {
+    //   riskRatioFormulaEl.textContent = `(보증금 ${riskAnalysis.deposit_display} + 채권최고액 ${riskAnalysis.max_claim_display}) ÷ 시세 ${riskAnalysis.market_price_display}`;
+    // }
+
+    // 4. 채권최고액 0원 안내 메시지
+    const zeroClaimNotice = $("#zero-claim-notice");
+    if (zeroClaimNotice) {
+      const maxClaimAmount = riskAnalysis.max_claim_amount || 0;
+      if (maxClaimAmount === 0) {
+        zeroClaimNotice.classList.remove('hidden');
+      } else {
+        zeroClaimNotice.classList.add('hidden');
+      }
+    }
+
     setBuildingReportItem("#final-risk-note", riskAnalysis.detail);
 
     renderInsuranceEstimate(data.insurance_estimate);

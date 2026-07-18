@@ -337,14 +337,25 @@ JSON 형식으로만 응답:
 1. **임대인 이름** (계약서 서명란 또는 상단의 "임대인(    )" 부분)
 2. **임대인 주민등록번호 앞 6자리** (서명란의 "주민등록번호" 항목, 예: 800101)
 3. **계약 대상 부동산 주소** (제1조 또는 "부동산의 표시" 부분의 전체 주소)
+4. **보증금** (제1조 표의 "보증금" 행, 괄호 안 숫자만 추출, 예: 120000000)
+5. **잔금** (제1조 표의 "잔금" 행, 괄호 안 숫자만 추출)
+6. **잔금 지급일** (제1조 표의 "잔금" 행에서 날짜 부분, YYYY.MM.DD 형식, 예: 2026.09.01)
+7. **계약 시작일** (계약기간 또는 임대차기간의 시작일, YYYY.MM.DD 형식)
+8. **계약 종료일** (계약기간 또는 임대차기간의 종료일, YYYY.MM.DD 형식)
 
-정보가 없으면 빈 문자열로 반환하세요.
+표 형식의 데이터를 주의깊게 읽어주세요. 숫자는 쉼표 없이 순수 숫자만 반환하세요.
+정보가 없으면 빈 문자열 또는 null로 반환하세요.
 
 JSON 형식으로만 응답:
 {
   "landlord_name": "임대인 이름",
   "landlord_rrn_prefix": "임대인 주민번호 앞 6자리",
-  "contract_address": "계약 대상 주소"
+  "contract_address": "계약 대상 주소",
+  "deposit": "120000000",
+  "balance": "108000000",
+  "balance_date": "2026.09.01",
+  "period_start": "2026.09.01",
+  "period_end": "2028.08.31"
 }"""
 
         # 4. GPT Vision API 호출
@@ -394,6 +405,10 @@ JSON 형식으로만 응답:
             print(f"     - 임대인: {parsed.get('landlord_name', '')}")
             print(f"     - 주민번호: {parsed.get('landlord_rrn_prefix', '')}")
             print(f"     - 주소: {parsed.get('contract_address', '')[:50]}...")
+            print(f"     - 보증금: {parsed.get('deposit', '')}원")
+            print(f"     - 잔금: {parsed.get('balance', '')}원")
+            print(f"     - 잔금 지급일: {parsed.get('balance_date', '')}")
+            print(f"     - 계약기간: {parsed.get('period_start', '')} ~ {parsed.get('period_end', '')}")
 
         return parsed
 

@@ -24,6 +24,7 @@ class AddressComponents(TypedDict):
     sigungu: str  # 시군구 (예: "남구", "영천시")
     dong: str  # 법정동/읍면동 (예: "대연동", "임고면")
     detail: str  # 상세 주소 (지번 등, 예: "55-1")
+    building_name: str  # 건물명/아파트명 (괄호 안 내용, 예: "한일유앤아이아파트")
 
 
 class LegalDongCode(TypedDict):
@@ -40,14 +41,27 @@ def parse_address(address: str) -> Optional[AddressComponents]:
     주소 문자열을 파싱하여 시/도, 시군구, 법정동을 추출한다.
 
     예시:
-    - "부산광역시 남구 대연동 55-1" → {"sido": "부산광역시", "sigungu": "남구", "dong": "대연동", "detail": "55-1"}
-    - "경상북도 영천시 임고면 평천리" → {"sido": "경상북도", "sigungu": "영천시", "dong": "임고면", "detail": "평천리"}
+    - "부산광역시 남구 대연동 55-1" → {"sido": "부산광역시", "sigungu": "남구", "dong": "대연동", "detail": "55-1", "building_name": ""}
+    - "서울특별시 상계동 1309 (한일유앤아이아파트) 103동 701호" → {"sido": "서울특별시", "sigungu": "노원구", "dong": "상계동", "detail": "1309 103동 701호", "building_name": "한일유앤아이아파트"}
     """
     if not address or not address.strip():
         logger.warning("[주소 파싱] 빈 주소")
         return None
 
     addr = address.strip()
+
+    # 0. 괄호 안의 건물명/아파트명 추출 및 제거
+    building_name = ""
+    building_pattern = r'\(([^)]+)\)'
+    building_match = re.search(building_pattern, addr)
+
+    if building_match:
+        building_name = building_match.group(1).strip()
+        # 괄호와 그 내용을 제거하여 주소 파싱이 정상 작동하도록 함
+        addr = re.sub(building_pattern, '', addr).strip()
+        # 연속된 공백을 하나로 통일
+        addr = re.sub(r'\s+', ' ', addr)
+        logger.info(f"[주소 파싱] 건물명 추출: {building_name}")
 
     # 1. 시/도 추출
     sido_pattern = r'^(서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|경상북도|경상남도|제주특별자치도)'
@@ -65,9 +79,30 @@ def parse_address(address: str) -> Optional[AddressComponents]:
     sigungu_pattern = r'^([^\s]+?(?:시|군|구))\s+'
     sigungu_match = re.match(sigungu_pattern, remaining)
 
+    # 시군구가 없는 경우 (예: "서울특별시 상계동") → 바로 법정동으로 이동
     if not sigungu_match:
-        logger.warning(f"[주소 파싱] 시군구를 찾을 수 없음: {remaining[:30]}")
-        return None
+        logger.info(f"[주소 파싱] 시군구 없음, 법정동 직접 추출 시도: {remaining[:30]}")
+
+        # 법정동 추출 시도
+        dong_pattern = r'^([^\s]+?(?:동|읍|면|리|가))\s*'
+        dong_match = re.match(dong_pattern, remaining)
+
+        if dong_match:
+            dong = dong_match.group(1)
+            detail = remaining[len(dong):].strip()
+
+            logger.info(f"[주소 파싱 성공 (시군구 없음)] 시도={sido}, 법정동={dong}, 건물명={building_name}")
+
+            return AddressComponents(
+                sido=sido,
+                sigungu="",  # 시군구 없음 - CSV 검색 시 법정동명만으로 매칭 시도
+                dong=dong,
+                detail=detail,
+                building_name=building_name
+            )
+        else:
+            logger.warning(f"[주소 파싱] 시군구와 법정동 모두 찾을 수 없음: {remaining[:30]}")
+            return None
 
     sigungu = sigungu_match.group(1)
     remaining = remaining[len(sigungu):].strip()
@@ -85,19 +120,21 @@ def parse_address(address: str) -> Optional[AddressComponents]:
             sido=sido,
             sigungu=sigungu,
             dong="",
-            detail=remaining
+            detail=remaining,
+            building_name=building_name
         )
 
     dong = dong_match.group(1)
     detail = remaining[len(dong):].strip()
 
-    logger.info(f"[주소 파싱 성공] 시도={sido}, 시군구={sigungu}, 법정동={dong}, 상세={detail[:20]}")
+    logger.info(f"[주소 파싱 성공] 시도={sido}, 시군구={sigungu}, 법정동={dong}, 건물명={building_name}, 상세={detail[:20]}")
 
     return AddressComponents(
         sido=sido,
         sigungu=sigungu,
         dong=dong,
-        detail=detail
+        detail=detail,
+        building_name=building_name
     )
 
 
@@ -148,8 +185,13 @@ def search_legal_dong_code(components: AddressComponents) -> Optional[LegalDongC
                         csv_sido.replace('특별시', '').replace('광역시', '').replace('특별자치시', '').replace('도', '') in components['sido']
                     )
 
-                    # 시군구 매칭
-                    sigungu_match = csv_sigungu == components['sigungu']
+                    # 시군구 매칭 (시군구가 없으면 법정동명만으로 매칭 시도)
+                    if components['sigungu']:
+                        sigungu_match = csv_sigungu == components['sigungu']
+                    else:
+                        # 시군구가 없으면 시도와 법정동만으로 매칭
+                        sigungu_match = True
+                        logger.debug(f"[법정동코드 검색] 시군구 없음, 시도+법정동으로 매칭 시도")
 
                     # 법정동 매칭 (법정동이 없으면 시군구까지만 매칭)
                     if components['dong']:

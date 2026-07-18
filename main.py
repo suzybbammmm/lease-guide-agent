@@ -4,8 +4,13 @@
 import os
 import re
 import shutil
+import warnings
 from typing import Optional
 from dotenv import load_dotenv
+
+# multiprocessing/loky 경고 억제 (라이브 시연용)
+warnings.filterwarnings("ignore", category=UserWarning, message=".*resource_tracker.*")
+warnings.filterwarnings("ignore", category=ResourceWarning)
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,7 +34,37 @@ from schedule.deadlines import calculate_deadlines, format_deadline_message  # D
 from building.report import get_building_violation_status  # Day 2, A: 건물 리포트 연동
 from building.market_service import fetch_recent_market_price  # Day 2, A: 실거래가 조회 (B가 report.py에서 분리)
 
+# ============================================
+# 유틸리티 함수
+# ============================================
+
+def format_price_in_korean(price_man_won: float) -> str:
+    """
+    만원 단위 금액을 한국어 형식으로 변환합니다.
+
+    예시:
+    - 52500 (만원) → "5억 2,500만원"
+    - 12000 (만원) → "1억 2,000만원"
+    - 5000 (만원) → "5,000만원"
+    - 120000 (만원) → "12억원"
+    """
+    if price_man_won >= 10000:
+        # 억 단위
+        eok = int(price_man_won // 10000)
+        man = int(price_man_won % 10000)
+
+        if man == 0:
+            return f"{eok}억원"
+        else:
+            return f"{eok}억 {man:,}만원"
+    else:
+        # 만원 단위만
+        return f"{int(price_man_won):,}만원"
+
+# ============================================
 # FastAPI 앱 초기화
+# ============================================
+
 app = FastAPI(title="Lease Guide Agent", version="1.0.0")
 
 # 전역 상태 관리 (MVP용 인메모리, 추후 세션DB로 전환)
@@ -427,11 +462,11 @@ async def analyze_contract(
         contract_ocr = contract_result["ocr_result"]  # OCR 원시 데이터 저장
 
         # 디버깅: 계약서 OCR 텍스트 출력
-        print("=" * 80)
-        print("[계약서 OCR 추출 결과]")
-        print("=" * 80)
-        print(contract_result["ocr_result"]["full_text"])
-        print("=" * 80)
+        # print("=" * 80)
+        # print("[계약서 OCR 추출 결과]")
+        # print("=" * 80)
+        # print(contract_result["ocr_result"]["full_text"])
+        # print("=" * 80)
 
         # 디버깅: 주요 정보 추출 시도
         text = contract_result["ocr_result"]["full_text"]
@@ -594,7 +629,7 @@ async def analyze_contract(
         if special_match:
             special_text = special_match.group(1).strip()
             if special_text and len(special_text) > 10:
-                print(f"📝 특약사항: {special_text[:100]}{'...' if len(special_text) > 100 else ''}")
+                # print(f"📝 특약사항: {special_text[:100]}{'...' if len(special_text) > 100 else ''}")
                 # 특약사항 개수 추정 (• 또는 숫자. 로 시작하는 항목 수)
                 special_items = len(re.findall(r'(?:^|\n)\s*(?:•|\d+\.)', special_text))
                 if special_items > 0:
@@ -645,7 +680,32 @@ async def analyze_contract(
             state["gpt_vision_landlord_name"] = vision_contract_result.get("landlord_name", "")
             state["gpt_vision_landlord_rrn"] = vision_contract_result.get("landlord_rrn_prefix", "")
             state["gpt_vision_contract_address"] = vision_contract_result.get("contract_address", "")
+
+            # 보증금, 잔금, 계약기간 정보도 저장
+            state["gpt_vision_deposit"] = vision_contract_result.get("deposit", "")
+            state["gpt_vision_balance"] = vision_contract_result.get("balance", "")
+            state["gpt_vision_balance_date"] = vision_contract_result.get("balance_date", "")
+            state["gpt_vision_period_start"] = vision_contract_result.get("period_start", "")
+            state["gpt_vision_period_end"] = vision_contract_result.get("period_end", "")
+
             print(f"  ✅ GPT Vision 계약서 정보 추출 완료")
+
+            # contract_details에도 바로 반영 (GPT Vision 우선)
+            if vision_contract_result.get("deposit"):
+                contract_details["deposit"] = vision_contract_result.get("deposit")
+                print(f"  💰 보증금 (GPT Vision): {vision_contract_result.get('deposit')}원")
+
+            if vision_contract_result.get("balance_date"):
+                contract_details["balance_date"] = vision_contract_result.get("balance_date")
+                print(f"  📅 잔금 지급일 (GPT Vision): {vision_contract_result.get('balance_date')}")
+
+            if vision_contract_result.get("period_start"):
+                contract_details["period_start"] = vision_contract_result.get("period_start")
+                print(f"  📅 계약 시작일 (GPT Vision): {vision_contract_result.get('period_start')}")
+
+            if vision_contract_result.get("period_end"):
+                contract_details["period_end"] = vision_contract_result.get("period_end")
+                print(f"  📅 계약 종료일 (GPT Vision): {vision_contract_result.get('period_end')}")
     else:
         state["contract_text"] = ""
         state["contract_uploaded"] = False
@@ -711,6 +771,9 @@ async def analyze_contract(
             state["move_in_date"] = result["move_in_date"]
         if result.get("brokerage_fee"):
             state["brokerage_fee"] = result["brokerage_fee"]
+        if result.get("deposit_amount") is not None:
+            state["deposit_amount"] = result["deposit_amount"]
+            print(f"[INFO] 전역 state에 deposit_amount 반영: {result['deposit_amount']}만원")
 
         # 기타 분석 결과도 반영
         state["risk_level"] = result.get("risk_level", "")
@@ -733,13 +796,26 @@ async def analyze_contract(
             max_claim_amount = 0.0
             # nodes.py의 analyze_risk()가 raw_text에서 채권최고액을 추출하므로 result에서 가져옴
             risk_items = result.get("risk_items", [])
+            print(f"\n[DEBUG] main.py - risk_items 전체 내용:")
+            for idx, item in enumerate(risk_items):
+                print(f"  [{idx}] {item}")
+
             for item in risk_items:
                 if "근저당" in item or "채권최고액" in item:
-                    # "근저당 5000만원" 형식에서 숫자 추출
-                    amount_match = re.search(r"([0-9,]+)\s*만원", item)
+                    print(f"[DEBUG] main.py - 근저당/채권최고액 항목 발견: {item}")
+                    # "근저당이 설정되어 있습니다 (채권최고액 약 50,000,000원)" 형식에서 숫자 추출
+                    # 원 단위로 저장되어 있으므로 만원 단위로 변환 필요
+                    amount_match = re.search(r"([0-9,]+)\s*원", item)
                     if amount_match:
-                        max_claim_amount = float(amount_match.group(1).replace(",", ""))
+                        amount_in_won = float(amount_match.group(1).replace(",", ""))
+                        max_claim_amount = amount_in_won / 10000  # 원 → 만원 변환
+                        print(f"[DEBUG] main.py - 채권최고액 추출 성공: {amount_in_won}원 = {max_claim_amount}만원")
                         break
+                    else:
+                        print(f"[DEBUG] main.py - 채권최고액 숫자 추출 실패 (패턴 불일치)")
+
+            if max_claim_amount == 0.0:
+                print(f"[DEBUG] main.py - 채권최고액 추출 실패 (risk_items에서 근저당/채권최고액 항목 없음)")
 
             # 2. 건물 리포트 조회 (위반건축물 여부)
             # get_building_violation_status()는 조회 실패 시에도 예외를 던지지 않고
@@ -789,14 +865,26 @@ async def analyze_contract(
                 "transaction_date": registry_transaction_date
             }
             state["registry_data"] = registry_data
-            print(f"✓ registry_data 구성 완료: {registry_data}")
+            print(f"✓ registry_data 구성 완료:")
+            print(f"  - address: {registry_data['address']}")
+            print(f"  - max_claim_amount: {registry_data['max_claim_amount']}만원")
+            print(f"  - seizure_detected: {registry_data['seizure_detected']}")
+            print(f"  - owner_name: {registry_data['owner_name']}")
+            print(f"  - market_price: {registry_data['market_price']}만원")
+            print(f"  - transaction_date: {registry_data['transaction_date']}")
 
             # market_data는 등기부등본 주소 실거래가로 초기화 (계약서 업로드 시 갱신됨)
             if registry_market_price is not None:
+                # 가격을 읽기 쉬운 한국어 형식으로 변환
+                price_formatted = format_price_in_korean(registry_market_price)
+                # 월에서 앞의 0 제거 (07월 → 7월)
+                year = registry_transaction_date[:4]
+                month = str(int(registry_transaction_date[4:6]))  # 07 → 7
+
                 state["market_data"] = {
                     "market_price": registry_market_price,
                     "transaction_date": registry_transaction_date,
-                    "detail": f"{registry_market_price:,.0f}만원 ({registry_transaction_date[:4]}년 {registry_transaction_date[4:6]}월 거래)",
+                    "detail": f"{price_formatted}<br>({year}년 {month}월 거래)",
                     "source": "registry"  # 어느 주소로 조회했는지 표시
                 }
                 print(f"✓ market_data 초기화 완료 (등기부등본 주소): {state['market_data']}")
@@ -847,17 +935,29 @@ async def analyze_contract(
 
         # ========== Day2: contract_data 구성 (전세가율·위험비율 계산용 보증금 재사용) ==========
         if contract_file is not None and contract_details:
+            print(f"\n[DEBUG] main.py - contract_data 구성 시작")
+
             # 보증금: nodes.py의 summarize_contract()에서 저장한 값을 우선 사용
+            # graph.invoke() 후 state에 반영되었으므로 state에서 가져옴
             deposit_amount = state.get("deposit_amount")
+            print(f"[DEBUG] main.py - state.get('deposit_amount'): {deposit_amount}")
 
             # nodes.py에서 저장한 값이 없으면 main.py에서 직접 추출한 값 사용
-            if deposit_amount is None:
+            if deposit_amount is None or deposit_amount == 0.0:
                 deposit_raw = (contract_details.get("deposit") or "").replace(",", "")
-                if deposit_raw.isdigit():
+                print(f"[DEBUG] main.py - contract_details.get('deposit'): {contract_details.get('deposit')}")
+                print(f"[DEBUG] main.py - deposit_raw (콤마 제거): {deposit_raw}")
+
+                if deposit_raw and deposit_raw.isdigit():
                     deposit_amount = float(deposit_raw) / 10000  # 원 → 만원 (market_price·max_claim_amount와 단위 통일)
                     print(f"[INFO] contract_data - main.py에서 추출한 보증금 사용: {deposit_amount}만원")
+                    # state에도 저장
+                    state["deposit_amount"] = deposit_amount
+                else:
+                    print(f"[WARNING] main.py - deposit_raw가 비어있거나 숫자가 아님: '{deposit_raw}' → deposit_amount는 0.0으로 설정")
+                    deposit_amount = 0.0
             else:
-                print(f"[INFO] contract_data - nodes.py에서 추출한 보증금 사용: {deposit_amount}만원")
+                print(f"[INFO] contract_data - state에서 가져온 보증금 사용: {deposit_amount}만원")
 
             period_start = contract_details.get("period_start")
             period_end = contract_details.get("period_end")
@@ -869,7 +969,11 @@ async def analyze_contract(
                 "landlord_name": contract_details.get("landlord_name"),
                 "landlord_rrn_prefix": None,  # 주민등록번호 앞자리 추출 로직 미구현
             }
-            print(f"[완료] contract_data 구성: {state['contract_data']}")
+            print(f"\n[완료] contract_data 구성:")
+            print(f"  - deposit_amount: {state['contract_data']['deposit_amount']}")
+            print(f"  - contract_period: {state['contract_data']['contract_period']}")
+            print(f"  - landlord_name: {state['contract_data']['landlord_name']}")
+            print(f"  - landlord_rrn_prefix: {state['contract_data']['landlord_rrn_prefix']}\n")
 
             # ========== 계약서 주소로 실거래가 조회 (전세가율·위험비율 계산용) ==========
             # 계약서에서 추출한 주소로 국토부 실거래가 API 호출
@@ -890,11 +994,18 @@ async def analyze_contract(
                     else:
                         contract_market_price = contract_trade_result["market_price"]
                         contract_transaction_date = contract_trade_result["transaction_date"]
+
+                        # 가격을 읽기 쉬운 한국어 형식으로 변환
+                        price_formatted = format_price_in_korean(contract_market_price)
+                        # 월에서 앞의 0 제거 (07월 → 7월)
+                        year = contract_transaction_date[:4]
+                        month = str(int(contract_transaction_date[4:6]))  # 07 → 7
+
                         # 계약서 주소 실거래가로 market_data 갱신 (전세가율/위험비율 계산에 사용)
                         state["market_data"] = {
                             "market_price": contract_market_price,  # 만원 단위
                             "transaction_date": contract_transaction_date,  # YYYYMM
-                            "detail": f"{contract_market_price:,.0f}만원 ({contract_transaction_date[:4]}년 {contract_transaction_date[4:6]}월 거래)",
+                            "detail": f"{price_formatted}<br>({year}년 {month}월 거래)",
                             "source": "contract"  # 어느 주소로 조회했는지 표시
                         }
                         print(f"✓ 계약서 주소 실거래가 저장 완료: {state['market_data']}")
@@ -1125,6 +1236,53 @@ async def get_notifications(id: str):
 # 엔드포인트 8: POST /final-analysis - 최종 종합 분석 (Day2 신규)
 # ============================================
 
+def format_money_korean(amount_in_man_won: float) -> str:
+    """
+    만원 단위를 읽기 쉬운 한글 형태로 변환합니다.
+    예: 23000 → "2억 3천만원", 5000 → "5천만원", 12500 → "1억 2천5백만원"
+    """
+    if amount_in_man_won == 0:
+        return "0원"
+
+    # 억 단위와 만원 단위로 분리
+    eok = int(amount_in_man_won // 10000)
+    man_won_part = int(amount_in_man_won % 10000)
+
+    result = ""
+
+    # 억 단위 처리
+    if eok > 0:
+        result += f"{eok}억"
+
+    # 만원 단위 처리
+    if man_won_part > 0:
+        if result:  # 억이 있으면 공백 추가
+            result += " "
+
+        # 천 단위
+        if man_won_part >= 1000:
+            cheon = man_won_part // 1000
+            result += f"{cheon}천"
+            man_won_part = man_won_part % 1000
+
+        # 백 단위
+        if man_won_part >= 100:
+            baek = man_won_part // 100
+            result += f"{baek}백"
+            man_won_part = man_won_part % 100
+
+        # 나머지 (100 미만)
+        if man_won_part > 0:
+            result += f"{man_won_part}"
+
+        result += "만원"
+    elif eok > 0:
+        # 억만 있고 만원 단위가 0인 경우
+        result += "원"
+
+    return result
+
+
 @app.post("/final-analysis", response_model=FinalAnalysisResponse)
 async def perform_final_analysis():
     """
@@ -1169,6 +1327,12 @@ async def perform_final_analysis():
     # - 전세보증금: 계약서에서 추출 (contract_data)
     # - 채권최고액: 등기부등본 을구에서 추출 (registry_data)
     # - 매매시세: 계약서 주소 실거래가 (market_data, 계약서 업로드 시 갱신됨)
+
+    print(f"\n[DEBUG] /final-analysis - State 데이터 확인:")
+    print(f"  - state.get('registry_data'): {state.get('registry_data')}")
+    print(f"  - state.get('market_data'): {state.get('market_data')}")
+    print(f"  - state.get('contract_data'): {state.get('contract_data')}")
+
     registry_data = state.get("registry_data") or {}
     market_data = state.get("market_data") or {}
     contract_data = state.get("contract_data") or {}
@@ -1176,6 +1340,11 @@ async def perform_final_analysis():
     max_claim_amount = registry_data.get("max_claim_amount", 0.0) or 0.0  # 등기부등본 을구 채권최고액
     market_price = market_data.get("market_price") or 0.0  # 계약서 주소 실거래가 (국토부 API 조회)
     deposit_amount = contract_data.get("deposit_amount") or 0.0  # 계약서 보증금
+
+    print(f"\n[DEBUG] /final-analysis - 추출한 값:")
+    print(f"  - max_claim_amount from registry_data: {max_claim_amount}")
+    print(f"  - market_price from market_data: {market_price}")
+    print(f"  - deposit_amount from contract_data: {deposit_amount}")
 
     print(f"\n[최종 분석] 전세가율·위험비율 계산 시작")
     print(f"  - deposit_amount (전세보증금): {deposit_amount}만원 (계약서)")
@@ -1195,6 +1364,11 @@ async def perform_final_analysis():
         market_price=market_price,
     )
 
+    # 읽기 쉬운 한글 금액 표기 생성
+    deposit_kr = format_money_korean(deposit_amount)
+    market_kr = format_money_korean(market_price)
+    max_claim_kr = format_money_korean(max_claim_amount)
+
     risk_analysis = {
         "jeonse_ratio": jeonse_ratio,
         "jeonse_level": classify_ratio_level(jeonse_ratio),
@@ -1203,10 +1377,13 @@ async def perform_final_analysis():
         "market_price": market_price,
         "max_claim_amount": max_claim_amount,
         "deposit_amount": deposit_amount,
+        # 프론트엔드 표시용 한글 금액
+        "deposit_display": deposit_kr,
+        "max_claim_display": max_claim_kr,
+        "market_price_display": market_kr,
         "detail": (
-            f"전세가율 {jeonse_ratio:.1f}% = 보증금 {deposit_amount:,.0f}만원 ÷ 시세 {market_price:,.0f}만원 × 100\n"
-            f"위험비율 {risk_ratio:.1f}% = (보증금 {deposit_amount:,.0f}만원 + 채권최고액 {max_claim_amount:,.0f}만원) "
-            f"÷ 시세 {market_price:,.0f}만원 × 100"
+            f"전세가율\n{jeonse_ratio:.1f}%\n(보증금 {deposit_kr} ÷ 시세 {market_kr})\n\n"
+            f"위험비율\n{risk_ratio:.1f}%\n(보증금 {deposit_kr} + 채권최고액 {max_claim_kr}) ÷ 시세 {market_kr}"
             if jeonse_ratio is not None and risk_ratio is not None
             else "실거래가 또는 계약서 보증금 정보가 없어 전세가율·위험비율을 계산할 수 없습니다."
         )
