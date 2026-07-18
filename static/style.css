@@ -2851,3 +2851,318 @@ html, body {
     width: 100%;
   }
 }
+
+/* =========================================================
+   온보딩 화면 (시작 화면)
+   ========================================================= */
+
+.onboarding-view {
+  position: relative;
+  flex: 1;
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  min-height: 100vh;
+  overflow-y: auto;
+}
+
+.onboarding-blur-bg {
+  position: absolute;
+  top: -15%;
+  right: -10%;
+  width: 500px;
+  height: 500px;
+  background: var(--accent-soft);
+  opacity: 0.3;
+  border-radius: 50%;
+  filter: blur(100px);
+  pointer-events: none;
+}
+
+.onboarding-container {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 48rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* 로고 + 타이틀 */
+.onboarding-header {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+
+.onboarding-logo-box {
+  width: 64px;
+  height: 64px;
+  background: var(--accent-soft);
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 1rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  border: 1px solid rgba(29, 95, 209, 0.1);
+}
+
+.onboarding-logo-icon {
+  color: var(--accent);
+}
+
+.onboarding-title {
+  font-size: 30px;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin: 0 0 0.5rem 0;
+  letter-spacing: -0.02em;
+}
+
+.onboarding-subtitle {
+  font-size: 15px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  margin: 0;
+}
+
+/* 서비스 설명 박스 */
+.onboarding-description-box {
+  width: 100%;
+  background: linear-gradient(135deg, #EFF6FF 0%, #E0EFFE 100%);
+  border: 1px solid rgba(29, 95, 209, 0.15);
+  border-radius: 16px;
+  padding: 1.5rem;
+  text-align: center;
+  margin-bottom: 2rem;
+  box-shadow: 0 1px 3px rgba(29, 95, 209, 0.05);
+}
+
+.onboarding-description-text {
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.onboarding-description-text strong {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Phase 진행 단계 인디케이터 */
+.onboarding-steps {
+  position: relative;
+  width: 100%;
+  max-width: 36rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2.5rem;
+  padding: 0 0.5rem;
+}
+
+.onboarding-step-line {
+  position: absolute;
+  left: 2rem;
+  right: 2rem;
+  top: 16px;
+  height: 2px;
+  background: var(--border);
+  z-index: 0;
+}
+
+.onboarding-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--color-bg);
+  padding: 0 0.75rem;
+  position: relative;
+  z-index: 1;
+}
+
+.onboarding-step-circle {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface-1);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  transition: all 0.2s ease;
+}
+
+.onboarding-step.active .onboarding-step-circle {
+  background: var(--accent);
+  color: white;
+  box-shadow: 0 4px 12px rgba(29, 95, 209, 0.25);
+}
+
+.onboarding-step-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.onboarding-step.active .onboarding-step-label {
+  color: var(--text-primary);
+}
+
+/* 문서 준비 안내 */
+.onboarding-docs-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+
+.onboarding-docs-hint {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  margin: 0 0 1rem 0;
+}
+
+.onboarding-docs-cards {
+  display: flex;
+  gap: 1rem;
+  width: 100%;
+  justify-content: center;
+}
+
+.onboarding-doc-card {
+  flex: 1;
+  max-width: 220px;
+  background: rgba(247, 249, 252, 0.5);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  transition: all 0.2s ease;
+}
+
+.onboarding-doc-card:hover {
+  background: rgba(247, 249, 252, 0.8);
+  border-color: var(--border-strong);
+}
+
+.onboarding-doc-icon {
+  width: 40px;
+  height: 40px;
+  background: white;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.onboarding-doc-info {
+  flex: 1;
+}
+
+.onboarding-doc-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0 0 0.25rem 0;
+}
+
+.onboarding-doc-format {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 500;
+  margin: 0;
+}
+
+/* 시작하기 버튼 */
+.onboarding-start-btn {
+  width: 100%;
+  max-width: 260px;
+  background: var(--accent);
+  color: white;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 0.875rem 1.5rem;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(29, 95, 209, 0.3);
+  transition: all 0.2s ease;
+  border: none;
+}
+
+.onboarding-start-btn:hover {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(29, 95, 209, 0.35);
+}
+
+.onboarding-start-btn:active {
+  transform: translateY(0);
+}
+
+/* 반응형 (모바일) */
+@media (max-width: 768px) {
+  .onboarding-view {
+    padding: 1.5rem;
+  }
+
+  .onboarding-title {
+    font-size: 24px;
+  }
+
+  .onboarding-subtitle {
+    font-size: 14px;
+  }
+
+  .onboarding-description-text {
+    font-size: 14px;
+  }
+
+  .onboarding-steps {
+    max-width: 100%;
+    padding: 0;
+  }
+
+  .onboarding-step {
+    padding: 0 0.25rem;
+  }
+
+  .onboarding-step-circle {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .onboarding-step-label {
+    font-size: 11px;
+  }
+
+  .onboarding-docs-cards {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .onboarding-doc-card {
+    max-width: 100%;
+  }
+
+  .onboarding-start-btn {
+    max-width: 100%;
+  }
+}

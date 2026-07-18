@@ -1769,15 +1769,32 @@
   }
 
   // ============================================
-  // 사이드바 뷰 전환: 홈 대시보드 <-> Q&A 채팅
+  // 사이드바 뷰 전환: 온보딩 <-> 홈 대시보드 <-> Q&A 채팅
   // ============================================
 
-  function showDashboardView() {
+  function showOnboardingView() {
+    const onboardingView = document.getElementById('onboarding-view');
     const dashboardView = document.getElementById('dashboard-view');
     const qaView = document.getElementById('qa-view');
     const homeBtn = document.getElementById('sidebar-menu-home');
     const qaBtn = document.getElementById('sidebar-menu-qa');
 
+    if (onboardingView) onboardingView.classList.remove('hidden');
+    if (dashboardView) dashboardView.classList.add('hidden');
+    if (qaView) qaView.classList.add('hidden');
+
+    if (homeBtn) { homeBtn.classList.remove('active'); homeBtn.setAttribute('aria-pressed', 'false'); }
+    if (qaBtn) { qaBtn.classList.remove('active'); qaBtn.setAttribute('aria-pressed', 'false'); }
+  }
+
+  function showDashboardView() {
+    const onboardingView = document.getElementById('onboarding-view');
+    const dashboardView = document.getElementById('dashboard-view');
+    const qaView = document.getElementById('qa-view');
+    const homeBtn = document.getElementById('sidebar-menu-home');
+    const qaBtn = document.getElementById('sidebar-menu-qa');
+
+    if (onboardingView) onboardingView.classList.add('hidden');
     if (dashboardView) dashboardView.classList.remove('hidden');
     if (qaView) qaView.classList.add('hidden');
 
@@ -1786,11 +1803,13 @@
   }
 
   function showQaView() {
+    const onboardingView = document.getElementById('onboarding-view');
     const dashboardView = document.getElementById('dashboard-view');
     const qaView = document.getElementById('qa-view');
     const homeBtn = document.getElementById('sidebar-menu-home');
     const qaBtn = document.getElementById('sidebar-menu-qa');
 
+    if (onboardingView) onboardingView.classList.add('hidden');
     if (dashboardView) dashboardView.classList.add('hidden');
     if (qaView) qaView.classList.remove('hidden');
 
@@ -1807,6 +1826,15 @@
     const qaBtn = document.getElementById('sidebar-menu-qa');
     if (homeBtn) homeBtn.addEventListener('click', showDashboardView);
     if (qaBtn) qaBtn.addEventListener('click', showQaView);
+  }
+
+  function initOnboarding() {
+    const startBtn = document.getElementById('onboarding-start-btn');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        showDashboardView();
+      });
+    }
   }
 
   // Step Progress Bar 클릭 이벤트 초기화
@@ -3142,6 +3170,7 @@
     initWizardActions();
     initAccordions();
     initSidebarNav();
+    initOnboarding(); // 온보딩 화면 "시작하기" 버튼 이벤트 초기화
     initStepProgress(); // Step Progress Bar 클릭 이벤트 초기화
 
     // 용어사전 로드 (F-2)
