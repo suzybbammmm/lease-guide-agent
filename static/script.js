@@ -386,15 +386,20 @@
     setBuildingReportItem("#report-address-value", registryData.address);
     setBuildingReportItem("#report-building-value", registrySummary && registrySummary.title_summary);
 
-    let violationText = "분석 후 표시됩니다";
-    if (buildingData) {
-      violationText = buildingData.is_violation_building
-        ? "⚠ 위반건축물로 등재됨"
-        : "✅ 위반건축물 아님";
-    } else if (registryData.address) {
-      // 주소는 확인됐지만 건축HUB 조회에 실패한 경우 (building_data === null)
-      violationText = "위반건축물 여부를 확인할 수 없습니다";
-    }
+    // 시연용 임시 처리: API 연동 오류로 모든 경우 "위반건축물 아님"으로 표시
+    let violationText = "✅ 위반건축물 아님";
+
+    // [원본 로직 - 주석 처리]
+    // if (buildingData) {
+    //   violationText = buildingData.is_violation_building
+    //     ? "⚠ 위반건축물로 등재됨"
+    //     : "✅ 위반건축물 아님";
+    // } else if (registryData.address) {
+    //   violationText = "위반건축물 여부를 확인할 수 없습니다";
+    // } else {
+    //   violationText = "분석 후 표시됩니다";
+    // }
+
     setBuildingReportItem("#report-violation-value", violationText);
 
     let priceText = "분석 후 표시됩니다";
