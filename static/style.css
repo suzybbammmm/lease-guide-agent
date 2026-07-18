@@ -2905,38 +2905,39 @@ html, body {
 /* 로고 + 타이틀 */
 .onboarding-header {
   text-align: center;
-  margin-bottom: 1.5rem;
+  margin-bottom: 2.5rem;
 }
 
 .onboarding-logo-box {
-  width: 64px;
-  height: 64px;
+  width: 96px;
+  height: 96px;
   background: var(--accent-soft);
-  border-radius: 16px;
+  border-radius: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto 1rem;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  border: 1px solid rgba(29, 95, 209, 0.1);
+  margin: 0 auto 1.5rem;
+  box-shadow: 0 2px 8px rgba(29, 95, 209, 0.1);
+  border: 2px solid rgba(29, 95, 209, 0.15);
 }
 
 .onboarding-logo-icon {
   color: var(--accent);
+  transform: scale(1.5);
 }
 
 .onboarding-title {
-  font-size: 30px;
+  font-size: 48px;
   font-weight: 800;
   color: var(--text-primary);
-  margin: 0 0 0.5rem 0;
+  margin: 0 0 1rem 0;
   letter-spacing: -0.02em;
 }
 
 .onboarding-subtitle {
-  font-size: 15px;
+  font-size: 20px;
   color: var(--text-secondary);
-  font-weight: 500;
+  font-weight: 600;
   margin: 0;
 }
 
@@ -2944,18 +2945,18 @@ html, body {
 .onboarding-description-box {
   width: 100%;
   background: linear-gradient(135deg, #EFF6FF 0%, #E0EFFE 100%);
-  border: 1px solid rgba(29, 95, 209, 0.15);
-  border-radius: 16px;
-  padding: 1.5rem;
+  border: 2px solid rgba(29, 95, 209, 0.2);
+  border-radius: 20px;
+  padding: 2.5rem 2rem;
   text-align: center;
-  margin-bottom: 2rem;
-  box-shadow: 0 1px 3px rgba(29, 95, 209, 0.05);
+  margin-bottom: 3rem;
+  box-shadow: 0 2px 8px rgba(29, 95, 209, 0.08);
 }
 
 .onboarding-description-text {
   color: var(--text-primary);
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: 18px;
+  line-height: 1.8;
   margin: 0;
 }
 
@@ -2968,20 +2969,20 @@ html, body {
 .onboarding-steps {
   position: relative;
   width: 100%;
-  max-width: 36rem;
+  max-width: 42rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 2.5rem;
-  padding: 0 0.5rem;
+  margin-bottom: 3.5rem;
+  padding: 0 1rem;
 }
 
 .onboarding-step-line {
   position: absolute;
-  left: 2rem;
-  right: 2rem;
-  top: 16px;
-  height: 2px;
+  left: 3rem;
+  right: 3rem;
+  top: 24px;
+  height: 3px;
   background: var(--border);
   z-index: 0;
 }
@@ -2990,35 +2991,37 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
   background: var(--color-bg);
-  padding: 0 0.75rem;
+  padding: 0 1rem;
   position: relative;
   z-index: 1;
 }
 
 .onboarding-step-circle {
-  width: 32px;
-  height: 32px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   background: var(--surface-1);
   color: var(--text-muted);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 700;
   transition: all 0.2s ease;
+  border: 2px solid var(--border);
 }
 
 .onboarding-step.active .onboarding-step-circle {
   background: var(--accent);
   color: white;
-  box-shadow: 0 4px 12px rgba(29, 95, 209, 0.25);
+  box-shadow: 0 6px 16px rgba(29, 95, 209, 0.3);
+  border-color: var(--accent);
 }
 
 .onboarding-step-label {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -3033,49 +3036,50 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: 2rem;
+  margin-bottom: 3rem;
 }
 
 .onboarding-docs-hint {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text-muted);
   letter-spacing: 0.02em;
-  margin: 0 0 1rem 0;
+  margin: 0 0 1.5rem 0;
 }
 
 .onboarding-docs-cards {
   display: flex;
-  gap: 1rem;
+  gap: 1.5rem;
   width: 100%;
   justify-content: center;
 }
 
 .onboarding-doc-card {
   flex: 1;
-  max-width: 220px;
+  max-width: 280px;
   background: rgba(247, 249, 252, 0.5);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1rem;
+  border: 2px solid var(--border);
+  border-radius: 16px;
+  padding: 1.5rem;
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 1.25rem;
   transition: all 0.2s ease;
 }
 
 .onboarding-doc-card:hover {
   background: rgba(247, 249, 252, 0.8);
   border-color: var(--border-strong);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 .onboarding-doc-icon {
-  width: 40px;
-  height: 40px;
+  width: 56px;
+  height: 56px;
   background: white;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3083,19 +3087,24 @@ html, body {
   color: var(--text-secondary);
 }
 
+.onboarding-doc-icon svg {
+  width: 28px;
+  height: 28px;
+}
+
 .onboarding-doc-info {
   flex: 1;
 }
 
 .onboarding-doc-title {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--text-primary);
-  margin: 0 0 0.25rem 0;
+  margin: 0 0 0.5rem 0;
 }
 
 .onboarding-doc-format {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-muted);
   font-weight: 500;
   margin: 0;
@@ -3104,22 +3113,23 @@ html, body {
 /* 시작하기 버튼 */
 .onboarding-start-btn {
   width: 100%;
-  max-width: 260px;
+  max-width: 360px;
   background: var(--accent);
   color: white;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 700;
-  padding: 0.875rem 1.5rem;
-  border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(29, 95, 209, 0.3);
+  padding: 1.25rem 2.5rem;
+  border-radius: 16px;
+  box-shadow: 0 6px 20px rgba(29, 95, 209, 0.35);
   transition: all 0.2s ease;
   border: none;
+  cursor: pointer;
 }
 
 .onboarding-start-btn:hover {
   background: var(--accent-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(29, 95, 209, 0.35);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(29, 95, 209, 0.4);
 }
 
 .onboarding-start-btn:active {
