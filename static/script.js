@@ -2187,7 +2187,7 @@
               계약 후 심각한 법적 문제가 발생할 수 있습니다. <strong>반드시 계약 전에 법무사 또는 변호사와 상담하시기 바랍니다.</strong>
             </p>
           </div>
-          <div style="white-space: pre-line; line-height: 1.8;">${escapeHtml(final_opinion)}</div>
+          <div style="white-space: pre-line; line-height: 1.8;">${highlightSeizureInOpinion(final_opinion)}</div>
         `;
       } else {
         finalOpinionText.textContent = final_opinion;
@@ -2195,6 +2195,22 @@
         finalOpinionText.style.lineHeight = '1.8';
       }
     }
+  }
+
+  // AI 종합의견 텍스트 내의 압류/가압류 관련 문장을 강조 표시합니다.
+  function highlightSeizureInOpinion(text) {
+    if (!text) return '';
+
+    const keywords = ['압류', '가압류', '가처분', '경매'];
+    const sentences = text.split(/([.!?]\s+|\n)/);
+
+    return sentences.map(sentence => {
+      const hasKeyword = keywords.some(keyword => sentence.includes(keyword));
+      if (hasKeyword && sentence.trim().length > 5) {
+        return `<span style="background: #FEE2E2; padding: 2px 4px; border-radius: 3px; color: #991B1B; font-weight: 600;">${escapeHtml(sentence)}</span>`;
+      }
+      return escapeHtml(sentence);
+    }).join('');
   }
 
   function getRiskColor(ratio) {
@@ -2807,8 +2823,8 @@
     return `
       <div style="background: #FFFFFF; border: 2px solid #E5E7EB; border-radius: 16px; overflow: hidden; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);">
         <div style="background: linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%); padding: 14px 20px; display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #93C5FD;">
-          <span style="font-size: 20px;">${icon}</span>
-          <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #1E3A8A;">${title}</h3>
+          <span style="font-size: 22px;">${icon}</span>
+          <h3 style="margin: 0; font-size: 16px; font-weight: 700; color: #1E3A8A;">${title}</h3>
         </div>
         <div style="padding: 20px;">
           ${bodyHtml}
@@ -2819,7 +2835,7 @@
 
   function reportInfoRow(label, value) {
     return `
-      <div style="display: flex; padding: 9px 0; border-bottom: 1px solid #F3F4F6; font-size: 14px;">
+      <div style="display: flex; padding: 10px 0; border-bottom: 1px solid #F3F4F6; font-size: 14.5px;">
         <div style="width: 38%; color: #6B7280; font-weight: 600;">${label}</div>
         <div style="width: 62%; color: #1F2937; font-weight: 500; word-break: break-word;">${value}</div>
       </div>
@@ -2898,17 +2914,40 @@
 
     const maxClaimText = riskAnalysis.max_claim_display ||
       (registryData.max_claim_amount ? `${Number(registryData.max_claim_amount).toLocaleString()}만원` : '확인 필요');
-    const registryRiskItems = Array.isArray(registrySource.risk_items) && registrySource.risk_items.length > 0
-      ? `<ul style="margin: 8px 0 0 0; padding-left: 20px; font-size: 13.5px; color: #4B5563; line-height: 1.8;">${registrySource.risk_items.map(item => `<li>${escapeHtml(typeof item === 'string' ? item : JSON.stringify(item))}</li>`).join('')}</ul>`
-      : '<p style="margin: 8px 0 0 0; font-size: 13.5px; color: #6B7280;">특이 위험 요인이 발견되지 않았습니다.</p>';
+
+    // AI 판단 결과: 압류/근저당 관련 항목에 강조 UI 추가
+    let registryRiskItems = '';
+    if (Array.isArray(registrySource.risk_items) && registrySource.risk_items.length > 0) {
+      const riskListItems = registrySource.risk_items.map(item => {
+        const itemText = typeof item === 'string' ? item : JSON.stringify(item);
+        const isSeizure = itemText.includes('압류') || itemText.includes('가압류');
+        const isMortgage = itemText.includes('근저당') || itemText.includes('채권최고액');
+
+        if (isSeizure || isMortgage) {
+          // 압류나 근저당 항목은 경고 박스로 강조
+          return `
+            <div style="background: #FEF2F2; border-left: 4px solid #DC2626; padding: 10px 12px; margin: 6px 0; border-radius: 4px;">
+              <span style="color: #DC2626; font-weight: 600; font-size: 14px;">⚠️ ${escapeHtml(itemText)}</span>
+            </div>
+          `;
+        } else {
+          return `<li style="font-size: 14px; line-height: 1.8; margin: 4px 0;">${escapeHtml(itemText)}</li>`;
+        }
+      }).join('');
+
+      registryRiskItems = `<div style="margin: 8px 0 0 0;">${riskListItems}</div>`;
+    } else {
+      registryRiskItems = '<p style="margin: 8px 0 0 0; font-size: 14px; color: #6B7280;">특이 위험 요인이 발견되지 않았습니다.</p>';
+    }
+
     const registryHtml = `
       ${reportInfoRow('근저당권(채권최고액)', maxClaimText)}
       ${seizureHtml ? seizureHtml : reportInfoRow('압류·가압류 여부', '✅ 압류·가압류 이력 없음')}
       ${reportInfoRow('권리관계 분석(을구)', escapeHtml(registrySummary.eul_summary || '확인 필요'))}
       ${reportInfoRow('소유자 정보(갑구)', escapeHtml(registrySummary.gap_summary || '확인 필요'))}
       ${reportInfoRow('종합 위험도', escapeHtml(registrySource.risk_level || '확인 필요'))}
-      <div style="margin-top: 12px;">
-        <div style="font-size: 13px; font-weight: 700; color: #374151;">AI 판단 결과 (위험 요인)</div>
+      <div style="margin-top: 14px;">
+        <div style="font-size: 14.5px; font-weight: 700; color: #1F2937; margin-bottom: 8px;">AI 판단 결과 (위험 요인)</div>
         ${registryRiskItems}
       </div>
     `;
@@ -3243,7 +3282,13 @@
       riskPercentageEl.textContent = hasRiskRatio ? riskNum.toFixed(1) + "%" : "--";
     }
     if (riskBarIndicatorEl) {
-      riskBarIndicatorEl.style.left = (hasRiskRatio ? Math.min(Math.max(riskNum, 0), 100) : 0) + "%";
+      // 100% 이상일 때는 화살표가 잘리지 않도록 calc(100% - 4px) 사용
+      const clampedRisk = hasRiskRatio ? Math.min(Math.max(riskNum, 0), 100) : 0;
+      if (clampedRisk >= 100) {
+        riskBarIndicatorEl.style.left = "calc(100% - 4px)";
+      } else {
+        riskBarIndicatorEl.style.left = clampedRisk + "%";
+      }
     }
     if (riskBadgeEl) {
       riskBadgeEl.textContent = riskLevel || "계산 대기";
@@ -3329,7 +3374,13 @@
       percentageEl.textContent = hasRatio ? num.toFixed(1) + "%" : "계산 불가";
     }
     if (indicatorEl) {
-      indicatorEl.style.left = (hasRatio ? Math.min(Math.max(num, 0), 100) : 0) + "%";
+      // 100% 이상일 때는 화살표가 잘리지 않도록 calc(100% - 4px) 사용
+      const clampedNum = hasRatio ? Math.min(Math.max(num, 0), 100) : 0;
+      if (clampedNum >= 100) {
+        indicatorEl.style.left = "calc(100% - 4px)";
+      } else {
+        indicatorEl.style.left = clampedNum + "%";
+      }
     }
     if (badgeEl) {
       badgeEl.textContent = level || "계산 대기";
@@ -3368,12 +3419,15 @@
       const li = document.createElement("li");
       li.textContent = emptyText || "";
       li.style.color = "var(--color-text-muted)";
+      li.style.fontSize = "14px";
       listEl.appendChild(li);
       return;
     }
 
     items.forEach((item) => {
       const li = document.createElement("li");
+      li.style.fontSize = "14.5px";  // 리스트 항목 글자 크기 확대
+      li.style.lineHeight = "1.8";
       // 압류/가압류 관련 항목은 경고 아이콘과 빨간색으로 강조
       if (item.includes('압류') || item.includes('가압류')) {
         li.innerHTML = `<span style="color: #DC2626; font-weight: 600;">⚠️ ${escapeHtml(item)}</span>`;
