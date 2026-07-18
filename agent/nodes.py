@@ -89,13 +89,16 @@ def summarize_registry_ocr(registry_text: str) -> dict:
 - 소재지, 건물 종류, 면적만 정리
 - 예시:
   "이 부동산은 서울특별시 강남구 역삼동에 위치한 다세대주택 401호입니다. 전유면적은 45.30㎡입니다."
-2. 갑구
-- 현재 소유자 정보만 정리
-- 소유자 이름, 주민등록번호 앞 6자리, 취득일 포함
-- 예시:
+2. 갑구 (소유권에 관한 사항)
+- 현재 소유자 정보: 소유자 이름, 주민등록번호 앞 6자리, 취득일 포함
+- ⚠️ 압류, 가압류, 가처분 등이 있으면 반드시 명시할 것
+- 예시 (일반):
   "현재 등기상 소유자는 홍길동님(800101)이며, 2020년 5월 12일에 소유권을 취득했습니다."
-3. 을구
-- 근저당권, 전세권, 압류, 가압류 등 주요 권리관계만 설명
+- 예시 (압류 있는 경우):
+  "현재 등기상 소유자는 홍길동님(800101)이며, 2020년 5월 12일에 소유권을 취득했습니다. 현재 이 부동산에는 강남세무서의 압류가 등록되어 있습니다. 이는 국세 체납으로 인해 해당 부동산이 압류된 상태임을 의미합니다."
+3. 을구 (소유권 이외의 권리에 관한 사항)
+- 근저당권, 전세권 등 주요 권리관계만 설명
+- ⚠️ 갑구에서 이미 언급한 압류/가압류/가처분은 을구에서 중복 설명하지 말 것
 - 금액은 보기 쉽게 표시
 - 권리관계가 있다면 초보자도 이해할 수 있도록 한 문장 정도의 쉬운 설명 추가
 - 예시:
@@ -426,26 +429,39 @@ def analyze_risk(state: ContractState) -> ContractState:
             risk_items.append("⚠️ 위험 요소가 감지되었으나 정확한 금액 정보를 추출하지 못했습니다. 등기부등본을 직접 확인해 주세요.")
         print(f"[DEBUG] nodes.py - LLM 판정: risk_level={risk_level}, 하지만 max_claim_amount 추출 실패")
 
+    # ⚠️ 최종 압류 감지 체크: risk_items에 압류 키워드가 있으면 무조건 seizure_detected = True
+    # (LLM이 risk_items에 넣었지만 seizure_detected를 설정 안 한 경우를 위한 최종 안전장치)
+    if not seizure_detected and risk_items:
+        for item in risk_items:
+            if isinstance(item, str) and any(keyword in item for keyword in ['압류', '가압류', '가처분', '경매']):
+                seizure_detected = True
+                print(f"[DEBUG] nodes.py - ⚠️ 최종 체크: risk_items에서 압류 키워드 감지 → seizure_detected=True 강제 설정")
+                print(f"[DEBUG] nodes.py - 해당 항목: {item}")
+                break
+
     print(f"[DEBUG] nodes.py - 최종 risk_ratio: {risk_ratio} (타입: {type(risk_ratio)})")
     print(f"[DEBUG] nodes.py - 최종 risk_level: {risk_level}")
+    print(f"[DEBUG] nodes.py - 최종 seizure_detected: {seizure_detected}")
 
     state["risk_level"] = risk_level
     state["risk_items"] = risk_items
     state["risk_ratio"] = risk_ratio  # 비율 저장 (UI에서 사용)
 
-    # ⚠️ 압류 감지는 등기부등본 분석 시에만 설정하고, 계약서 분석 시에는 덮어쓰지 않음
-    # 등기부등본만 업로드된 경우 (계약서는 아직 업로드 안됨)에만 업데이트
+    # ⚠️ 압류 감지: 등기부등본 텍스트가 있을 때만 업데이트
+    # (계약서만 업로드된 경우에는 등기부등본 정보가 없으므로 기존 값 유지)
+    registry_text = state.get("registry_text", "")
     registry_uploaded = state.get("registry_uploaded", False)
-    contract_uploaded = state.get("contract_uploaded", False)
 
-    if registry_uploaded and not contract_uploaded:
-        # 등기부등본만 분석 중 → seizure_detected 업데이트
+    # 등기부등본이 있는 경우: seizure_detected 값을 새로 설정
+    if registry_text.strip() or registry_uploaded:
+        # 등기부등본을 분석했으면 압류 감지 결과를 반영
         state["seizure_detected"] = seizure_detected
-        print(f"[DEBUG] nodes.py - 등기부등본 분석 중 → seizure_detected 업데이트: {seizure_detected}")
+        print(f"[DEBUG] nodes.py - 등기부등본 분석 → seizure_detected 최종 반영: {seizure_detected}")
+        print(f"[DEBUG] nodes.py - registry_uploaded: {registry_uploaded}, registry_text 길이: {len(registry_text)}")
     else:
-        # 계약서 분석 중이거나 둘 다 있음 → 기존 값 유지
+        # 등기부등본이 없으면 기존 값 유지 (계약서만 업로드된 케이스)
         existing_seizure = state.get("seizure_detected", False)
-        print(f"[DEBUG] nodes.py - 계약서 분석 중 또는 둘 다 있음 → seizure_detected 유지: {existing_seizure}")
+        print(f"[DEBUG] nodes.py - 등기부등본 없음 → seizure_detected 유지: {existing_seizure}")
 
     return state
 

@@ -846,9 +846,22 @@ async def analyze_contract(
         state["cross_check_items"] = result.get("cross_check_items")
 
         # ⚠️ 중요: 압류 감지 결과도 전역 state에 반영
-        if result.get("seizure_detected") is not None:
-            state["seizure_detected"] = result.get("seizure_detected")
-            print(f"[INFO] 전역 state에 seizure_detected 반영: {result.get('seizure_detected')}")
+        # result는 그래프 실행 후 반환된 state이므로 seizure_detected가 포함되어 있음
+        seizure_from_result = result.get("seizure_detected", False)
+
+        # 추가 안전장치: risk_items에 압류 키워드가 있으면 seizure_detected를 무조건 True로 설정
+        if not seizure_from_result:
+            risk_items = result.get("risk_items", [])
+            for item in risk_items:
+                if isinstance(item, str) and any(keyword in item for keyword in ['압류', '가압류', '가처분', '경매']):
+                    seizure_from_result = True
+                    print(f"[WARNING] main.py - risk_items에서 압류 키워드 발견, seizure_detected를 True로 강제 설정")
+                    print(f"[WARNING] main.py - 해당 항목: {item}")
+                    break
+
+        state["seizure_detected"] = seizure_from_result
+        print(f"[INFO] 전역 state에 seizure_detected 반영: {seizure_from_result}")
+        print(f"[DEBUG] main.py - 최종 seizure_detected: {seizure_from_result}")
 
         # ========== Day2: 등기부등본 분석 완료 시 자동 파이프라인 ==========
         # 1. registry_data 구성 (등기부등본이 업로드된 경우에만)
@@ -962,10 +975,11 @@ async def analyze_contract(
 
         # 5. 결과 반환 (low_confidence_fields 및 OCR 원시 데이터, LLM 요약 포함)
         risk_ratio_value = result.get("risk_ratio", None)
-        seizure_detected_value = result.get("seizure_detected", False)
+        # ⚠️ seizure_detected는 이미 state에 반영했으므로 state에서 읽기
+        seizure_detected_value = state.get("seizure_detected", False)
         print(f"[DEBUG] main.py - risk_ratio 값: {risk_ratio_value} (타입: {type(risk_ratio_value)})")
         print(f"[DEBUG] main.py - risk_level 값: {result.get('risk_level', '')}")
-        print(f"[DEBUG] main.py - seizure_detected 값: {seizure_detected_value}")
+        print(f"[DEBUG] main.py - seizure_detected 값 (state에서 읽음): {seizure_detected_value}")
 
         # ========== State에서 추출한 정확한 값으로 contract_details 업데이트 ==========
         # nodes.py의 summarize_contract()에서 정규식으로 추출한 값을 우선 사용
@@ -1060,7 +1074,7 @@ async def analyze_contract(
             owner_name=result.get("owner_name", ""),
             tenant_name=result.get("tenant_name", ""),
             risk_ratio=risk_ratio_value,
-            seizure_detected=result.get("seizure_detected", False),
+            seizure_detected=seizure_detected_value,  # state에서 읽은 값 사용
             registry_ocr_data=registry_ocr,
             contract_ocr_data=contract_ocr,
             registry_summary=registry_summary,
