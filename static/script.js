@@ -460,14 +460,21 @@
 
     let priceText = "분석 후 표시됩니다";
     if (marketData && marketData.detail) {
-      // 형식 변경: "7억<br>9,700만원<br>(2026년 7월 거래)" → "7억 9,700만원 2026년 7월 거래"
-      // 1. 모든 <br> 제거 (공백으로 치환)
-      // 2. 괄호 제거
-      let detailFormatted = marketData.detail
-        .replace(/<br>/g, ' ')  // 모든 줄바꿈을 공백으로
-        .replace(/[()]/g, '');  // "(2026년 7월 거래)" → "2026년 7월 거래"
+      // 형식 변경: "7억<br>9,700만원<br>(2026년 7월 거래)" → "7억 9,700만원<br>2026년 7월 거래"
+      // 1. 괄호 제거
+      let cleaned = marketData.detail.replace(/[()]/g, '');  // "(2026년 7월 거래)" → "2026년 7월 거래"
 
-      // 3. 출처 정보 추가 - 오른쪽 아래 정렬
+      // 2. <br>로 분리
+      let parts = cleaned.split(/<br>/);
+
+      // 3. 마지막 요소는 거래 날짜, 나머지는 금액
+      let datePart = parts.pop().trim();  // "2026년 7월 거래"
+      let pricePart = parts.join(' ').trim();  // "7억 9,700만원"
+
+      // 4. 두 줄로 표시
+      let detailFormatted = `${pricePart}<br>${datePart}`;
+
+      // 5. 출처 정보 추가 - 오른쪽 아래 정렬
       priceText = `${detailFormatted}<br><br><small style="color: #6B7280; font-size: 11px; display: block; width: 100%; text-align: right; margin-top: 8px;">출처: 국토교통부 실거래가 공개시스템</small>`;
     } else if (registryData.address) {
       // 주소는 확인됐지만 국토부 실거래가 API 조회에 실패한 경우 (market_data === null)
@@ -911,9 +918,17 @@
         const check = checkBrokerageFeeExceeds(depositWon, monthlyRentWon, brokerageWon);
         if (check) {
           if (check.exceeds) {
-            brokerageFeeValue = `${formatAmount(details.brokerage_fee)} <span style="display: inline-block; padding: 2px 8px; background: #FEE2E2; color: #DC2626; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">⚠️ 법정상한 초과</span>`;
+            brokerageFeeValue = `
+              ${formatAmount(details.brokerage_fee)}
+              <span style="display: inline-block; padding: 2px 8px; background: #FEE2E2; color: #DC2626; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">⚠️ 법정상한 초과</span>
+              <br><small style="color: #DC2626; font-size: 11.5px; margin-top: 4px; display: block;">법정 상한 ${fmtWon(check.legalCap)} 대비 ${fmtWon(check.overAmount)} 초과</small>
+            `;
           } else {
-            brokerageFeeValue = `${formatAmount(details.brokerage_fee)} <span style="display: inline-block; padding: 2px 8px; background: #D1FAE5; color: #059669; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">✓ 적정</span>`;
+            brokerageFeeValue = `
+              ${formatAmount(details.brokerage_fee)}
+              <span style="display: inline-block; padding: 2px 8px; background: #D1FAE5; color: #059669; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">✓ 적정</span>
+              <br><small style="color: #059669; font-size: 11.5px; margin-top: 4px; display: block;">법정 상한 ${fmtWon(check.legalCap)} 이내</small>
+            `;
           }
         }
       }
@@ -2958,7 +2973,12 @@
       : '확인 필요';
     let priceText = '확인 필요';
     if (marketData && marketData.detail) {
-      priceText = marketData.detail;
+      // 형식 변경: "7억<br>9,700만원<br>(2026년 7월 거래)" → "7억 9,700만원<br>2026년 7월 거래"
+      let cleaned = marketData.detail.replace(/[()]/g, '');
+      let parts = cleaned.split(/<br>/);
+      let datePart = parts.pop().trim();
+      let pricePart = parts.join(' ').trim();
+      priceText = `${pricePart}<br>${datePart}`;
     } else if (riskAnalysis.market_price_display) {
       priceText = riskAnalysis.market_price_display;
     } else if (marketData && marketData.market_price) {
