@@ -2925,6 +2925,9 @@
           </p>
         </div>
       `;
+    } else {
+      // 압류가 없는 경우: 안전 표시
+      seizureHtml = reportInfoRow('압류·가압류 여부', '<span style="color: #059669; font-weight: 600;">✅ 압류·가압류 이력 없음</span>');
     }
 
     const maxClaimText = riskAnalysis.max_claim_display ||
@@ -2957,7 +2960,7 @@
 
     const registryHtml = `
       ${reportInfoRow('근저당권(채권최고액)', maxClaimText)}
-      ${seizureHtml ? seizureHtml : reportInfoRow('압류·가압류 여부', '✅ 압류·가압류 이력 없음')}
+      ${seizureHtml}
       ${reportInfoRow('권리관계 분석(을구)', escapeHtml(registrySummary.eul_summary || '확인 필요'))}
       ${reportInfoRow('소유자 정보(갑구)', escapeHtml(registrySummary.gap_summary || '확인 필요'))}
       ${reportInfoRow('종합 위험도', escapeHtml(registrySource.risk_level || '확인 필요'))}
@@ -3029,10 +3032,12 @@
     const rrnStatus = (crossCheckItems.rrn && crossCheckItems.rrn.status) || '비교불가';
     const addressStatus = (crossCheckItems.address && crossCheckItems.address.status) || '비교불가';
 
-    // 불일치 항목은 빨간색으로 표시
+    // 불일치 항목은 빨간색, 일치 항목은 초록색으로 표시
     const formatCrossCheckStatus = (status) => {
       if (status === '불일치') {
         return `<span style="color: #DC2626; font-weight: 700;">⚠️ ${escapeHtml(status)}</span>`;
+      } else if (status === '일치') {
+        return `<span style="color: #059669; font-weight: 600;">✅ ${escapeHtml(status)}</span>`;
       }
       return escapeHtml(status);
     };
@@ -3461,8 +3466,13 @@
       const isMortgage = item.includes('근저당');
       const isMismatch = item.includes('불일치');
 
+      // 안전 항목은 초록색으로 표시
+      const isSafe = item.includes('일치합니다') || item.includes('확인되지 않았습니다') || item.includes('이력 없음');
+
       if (isSeizure || isMortgage || isMismatch) {
         li.innerHTML = `<span style="color: #DC2626; font-weight: 600;">⚠️ ${escapeHtml(item)}</span>`;
+      } else if (isSafe && !caution) {
+        li.innerHTML = `<span style="color: #059669; font-weight: 600;">✅ ${escapeHtml(item)}</span>`;
       } else {
         li.textContent = item;
         if (caution) li.style.color = "var(--risk-caution)";
@@ -4080,7 +4090,7 @@ function renderCrossCheckSummary(prefix = '') {
   if (seizureDetected) {
     items.push({ icon: '⚠️', text: '압류 또는 가압류 기록이 확인되었습니다', type: 'danger' });
   } else {
-    items.push({ icon: '', text: '압류·가압류 기록은 확인되지 않았습니다', type: 'safe' });
+    items.push({ icon: '✅', text: '압류·가압류 기록은 확인되지 않았습니다', type: 'safe' });
   }
 
   // 근저당권
@@ -4090,7 +4100,7 @@ function renderCrossCheckSummary(prefix = '') {
   if (maxClaimAmount > 0) {
     items.push({ icon: '⚠️', text: `등기부등본상 근저당권이 확인되었습니다 (채권최고액: ${Number(maxClaimAmount).toLocaleString()}만원)`, type: 'warn' });
   } else {
-    items.push({ icon: '', text: '등기부등본상 근저당권은 확인되지 않았습니다', type: 'safe' });
+    items.push({ icon: '✅', text: '등기부등본상 근저당권은 확인되지 않았습니다', type: 'safe' });
   }
 
   // 소유자·임대인 이름 일치
@@ -4131,7 +4141,7 @@ function renderCrossCheckSummary(prefix = '') {
       ${items.map(item => `
         <li class="flex items-start gap-2.5">
           <span class="shrink-0 mt-0.5 text-[16px]">${item.icon}</span>
-          <span class="${item.type === 'safe' ? 'text-gray-700' : item.type === 'danger' ? 'text-red-600 font-semibold' : item.type === 'warn' ? 'text-yellow-700 font-semibold' : 'text-gray-500'}">${item.text}</span>
+          <span class="${item.type === 'safe' ? 'text-green-700 font-semibold' : item.type === 'danger' ? 'text-red-600 font-semibold' : item.type === 'warn' ? 'text-yellow-700 font-semibold' : 'text-gray-500'}">${item.text}</span>
         </li>
       `).join('')}
     </ul>
