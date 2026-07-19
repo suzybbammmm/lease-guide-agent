@@ -3448,8 +3448,13 @@
       const li = document.createElement("li");
       li.style.fontSize = "14.5px";  // 리스트 항목 글자 크기 확대
       li.style.lineHeight = "1.8";
-      // 압류/가압류 관련 항목은 경고 아이콘과 빨간색으로 강조
-      if (item.includes('압류') || item.includes('가압류')) {
+
+      // 위험 요소는 빨간색으로 강조
+      const isSeizure = item.includes('압류') || item.includes('가압류');
+      const isMortgage = item.includes('근저당');
+      const isMismatch = item.includes('불일치');
+
+      if (isSeizure || isMortgage || isMismatch) {
         li.innerHTML = `<span style="color: #DC2626; font-weight: 600;">⚠️ ${escapeHtml(item)}</span>`;
       } else {
         li.textContent = item;
