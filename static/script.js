@@ -1327,7 +1327,7 @@
       const withWarning = addSeizureWarningIcon(summary.title_summary);
       const highlightedTitle = highlightGlossaryTermsInText(withWarning);
       titleSection.innerHTML = `
-        <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+        <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 15px; line-height: 1.8;">
           ${highlightedTitle}
         </div>
       `;
@@ -1339,7 +1339,7 @@
       const withWarning = addSeizureWarningIcon(summary.gap_summary);
       const highlightedGap = highlightGlossaryTermsInText(withWarning);
       ownerSection.innerHTML = `
-        <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+        <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 15px; line-height: 1.8;">
           ${highlightedGap}
         </div>
       `;
@@ -1351,7 +1351,7 @@
       const withWarning = addSeizureWarningIcon(summary.eul_summary);
       const highlightedEul = highlightGlossaryTermsInText(withWarning);
       mortgageSection.innerHTML = `
-        <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 14px; line-height: 1.8;">
+        <div class="summary-content" style="background: #F9FAFB; padding: 16px; border-radius: 8px; font-size: 15px; line-height: 1.8;">
           ${highlightedEul}
         </div>
       `;
@@ -1397,7 +1397,7 @@
             <div class="ocr-field-head">
               <span class="ocr-field-label">표제부 (건물의 표시)</span>
             </div>
-            <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
+            <div style="background: #F9FAFB; padding: 14px; border-radius: 8px; font-size: 14px; line-height: 1.7; white-space: pre-wrap;">
               ${escapeHtml(withWarning)}
             </div>
           </div>
@@ -1417,7 +1417,7 @@
             <div class="ocr-field-head">
               <span class="ocr-field-label">갑구 (소유권에 관한 사항)</span>
             </div>
-            <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
+            <div style="background: #F9FAFB; padding: 14px; border-radius: 8px; font-size: 14px; line-height: 1.7; white-space: pre-wrap;">
               ${escapeHtml(withWarning)}
             </div>
           </div>
@@ -1437,7 +1437,7 @@
             <div class="ocr-field-head">
               <span class="ocr-field-label">을구 (소유권 이외의 권리에 관한 사항)</span>
             </div>
-            <div style="background: #F9FAFB; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap;">
+            <div style="background: #F9FAFB; padding: 14px; border-radius: 8px; font-size: 14px; line-height: 1.7; white-space: pre-wrap;">
               ${escapeHtml(withWarning)}
             </div>
           </div>
