@@ -357,11 +357,26 @@ async def analyze_contract(
                     addr_before = addr
 
                 # 4-4. 지번 주소 패턴: "동/읍/면 숫자-숫자" 이후 모든 내용 제거
+                # 단, 아파트 동호수(예: "103동 701호")가 있으면 보존
                 # 예: "장전동 384-27" → 384-27까지만
-                jibun_address_match = re.search(r'(.+?(?:동|읍|면|리)\s*\d+(?:-\d+)?)', addr)
-                if jibun_address_match and not road_address_match:  # 도로명이 없을 때만 지번 적용
-                    addr = jibun_address_match.group(1).strip()
-                    print(f"  → 정제 4-4단계 (지번 번지까지): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4-4단계: {addr}")
+                # 예: "상계동 1309 103동 701호" → 103동 701호까지 보존
+
+                # 먼저 아파트 동호수 패턴이 있는지 확인
+                apt_unit_pattern = r'\d+동\s*\d+호'
+                has_apt_unit = re.search(apt_unit_pattern, addr)
+
+                if has_apt_unit:
+                    # 아파트 동호수가 있으면 동호수까지 포함해서 추출
+                    jibun_address_match = re.search(r'(.+?(?:동|읍|면|리)\s*\d+(?:-\d+)?\s*\d+동\s*\d+호)', addr)
+                    if jibun_address_match and not road_address_match:
+                        addr = jibun_address_match.group(1).strip()
+                        print(f"  → 정제 4-4단계 (지번+동호수): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4-4단계: {addr}")
+                else:
+                    # 동호수가 없으면 기존 로직 (지번까지만)
+                    jibun_address_match = re.search(r'(.+?(?:동|읍|면|리)\s*\d+(?:-\d+)?)', addr)
+                    if jibun_address_match and not road_address_match:  # 도로명이 없을 때만 지번 적용
+                        addr = jibun_address_match.group(1).strip()
+                        print(f"  → 정제 4-4단계 (지번 번지까지): {addr[:80]}..." if len(addr) > 80 else f"  → 정제 4-4단계: {addr}")
 
                 # 4-5. 끝에 남은 공백이나 특수문자 제거
                 addr = re.sub(r'\s*[^\w가-힣]*$', '', addr).strip()
