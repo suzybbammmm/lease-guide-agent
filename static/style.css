@@ -2611,9 +2611,9 @@ html, body {
   color: var(--text-primary);
   background: #FFFFFF;
   line-height: 1.7;
-  min-height: 64px;
+  min-height: 80px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
 }
 
 /* 주소 카드 (파란색 테마) */

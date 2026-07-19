@@ -460,8 +460,8 @@
 
     let priceText = "분석 후 표시됩니다";
     if (marketData && marketData.detail) {
-      // 형식 변경: "7억<br>9,700만원<br>(2026년 7월 거래)" → "7억 9,700만원<br>2026년 7월 거래"
-      // 1. 괄호 제거
+      // 형식 변경: "7억<br>9,700만원<br>(2026년 7월 거래)" → "1억 7,300만원 (2026년 7월 거래)"
+      // 1. 괄호 제거 후 파싱
       let cleaned = marketData.detail.replace(/[()]/g, '');  // "(2026년 7월 거래)" → "2026년 7월 거래"
 
       // 2. <br>로 분리
@@ -471,11 +471,11 @@
       let datePart = parts.pop().trim();  // "2026년 7월 거래"
       let pricePart = parts.join(' ').trim();  // "7억 9,700만원"
 
-      // 4. 두 줄로 표시
-      let detailFormatted = `${pricePart}<br>${datePart}`;
+      // 4. 한 줄로 표시 (금액 + 괄호 안에 날짜)
+      let detailFormatted = `${pricePart} (${datePart})`;
 
-      // 5. 출처 정보 추가 - 오른쪽 아래 정렬
-      priceText = `${detailFormatted}<br><br><small style="color: #6B7280; font-size: 11px; display: block; width: 100%; text-align: right; margin-top: 8px;">출처: 국토교통부 실거래가 공개시스템</small>`;
+      // 5. 출처 정보 추가
+      priceText = `${detailFormatted}<br><small style="color: #6B7280; font-size: 11px; margin-top: 4px; display: block;">출처: 국토교통부_아파트 매매 실거래가 자료</small>`;
     } else if (registryData.address) {
       // 주소는 확인됐지만 국토부 실거래가 API 조회에 실패한 경우 (market_data === null)
       priceText = "최근 매매 실거래가를 조회할 수 없습니다";

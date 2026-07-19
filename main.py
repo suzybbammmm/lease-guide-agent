@@ -38,6 +38,80 @@ from building.market_service import fetch_recent_market_price  # Day 2, A: 실�
 # 유틸리티 함수
 # ============================================
 
+def parse_korean_amount(korean_text: str) -> Optional[int]:
+    """
+    한글 금액 표기를 숫자로 변환합니다.
+
+    예시:
+    - "오백만원" → 5000000
+    - "사백만원" → 4000000
+    - "오천만원" → 50000000
+    - "일억" → 100000000
+    - "일억이천만원" → 120000000
+
+    Returns:
+        변환된 숫자 (실패 시 None)
+    """
+    if not korean_text:
+        return None
+
+    # 한글 숫자 사전
+    korean_digits = {
+        '일': 1, '이': 2, '삼': 3, '사': 4, '오': 5,
+        '육': 6, '칠': 7, '팔': 8, '구': 9
+    }
+
+    # 단위 사전
+    units = {
+        '억': 100000000,
+        '천만': 10000000,
+        '백만': 1000000,
+        '십만': 100000,
+        '만': 10000,
+        '천': 1000,
+        '백': 100,
+        '십': 10
+    }
+
+    try:
+        # "원", "정" 등 제거
+        text = korean_text.replace('원', '').replace('정', '').replace(' ', '').strip()
+
+        total = 0
+        current = 0
+
+        i = 0
+        while i < len(text):
+            # 숫자 확인
+            if text[i] in korean_digits:
+                current = korean_digits[text[i]]
+                i += 1
+
+            # 단위 확인 (긴 것부터 매칭)
+            unit_matched = False
+            for unit_str, unit_value in sorted(units.items(), key=lambda x: -len(x[0])):
+                if text[i:i+len(unit_str)] == unit_str:
+                    if current == 0:
+                        current = 1  # "만원", "억원" 처럼 숫자 없이 단위만 있는 경우
+                    total += current * unit_value
+                    current = 0
+                    i += len(unit_str)
+                    unit_matched = True
+                    break
+
+            if not unit_matched:
+                i += 1
+
+        # 남은 current 값이 있으면 더함
+        total += current
+
+        return total if total > 0 else None
+
+    except Exception as e:
+        print(f"  ⚠️ 한글 금액 파싱 실패: {korean_text} - {e}")
+        return None
+
+
 def format_price_in_korean(price_man_won: float) -> str:
     """
     만원 단위 금액을 한국어 형식으로 변환합니다.
@@ -653,21 +727,34 @@ async def analyze_contract(
                     contract_details["period_end"] = end_str
                     break
 
-        # 보증금 추출 (개선: 괄호 안 금액 우선, 한글 금액도 대응)
-        # "금 이억칠백만원정 (\207,000,000)" 같은 패턴도 지원
-        deposit_patterns = [
-            r"보증금[^0-9]*?\([₩\s\\]*([0-9,]+)\)",  # 괄호 안 숫자 우선 (가장 정확)
-            r"보증금[^0-9]*?금\s*[가-힣]+?\s*\([₩\s\\]*([0-9,]+)\)",  # "보증금 금 이억... (숫자)"
-            r"보증금[:\s]*금\s*([0-9,]+)\s*원",
-            r"보증금[:\s]*([0-9,]+)\s*원",
-        ]
-        for pattern in deposit_patterns:
-            match = re.search(pattern, text)
-            if match:
-                deposit_amount = match.group(1)
-                print(f"💰 보증금: {deposit_amount}원")
+        # 보증금 추출 (개선: 한글 금액 우선 파싱, 괄호 안 금액은 검증용)
+        # "금 오백만원정(₩ 5,000,000)" 같은 패턴에서 한글("오백만원")을 우선 사용
+        deposit_amount = None
+
+        # 1단계: 한글 금액 추출 시도
+        korean_amount_match = re.search(r"보증금[^0-9]*?금\s*([가-힣]+원?정?)", text)
+        if korean_amount_match:
+            korean_text = korean_amount_match.group(1)
+            parsed_amount = parse_korean_amount(korean_text)
+            if parsed_amount:
+                deposit_amount = str(parsed_amount)
+                print(f"💰 보증금 (한글 파싱): {korean_text} → {deposit_amount}원")
                 contract_details["deposit"] = deposit_amount
-                break
+
+        # 2단계: 한글 파싱 실패 시 괄호 안 숫자 추출
+        if not deposit_amount:
+            deposit_patterns = [
+                r"보증금[^0-9]*?\([₩\s\\]*([0-9,]+)\)",  # 괄호 안 숫자 우선
+                r"보증금[:\s]*금\s*([0-9,]+)\s*원",
+                r"보증금[:\s]*([0-9,]+)\s*원",
+            ]
+            for pattern in deposit_patterns:
+                match = re.search(pattern, text)
+                if match:
+                    deposit_amount = match.group(1)
+                    print(f"💰 보증금 (숫자 추출): {deposit_amount}원")
+                    contract_details["deposit"] = deposit_amount
+                    break
 
         # 월세 추출 (개선: "해당 없음" 체크)
         if re.search(r"차임\s*\(월세\)\s*해당\s*없음", text):
@@ -694,6 +781,34 @@ async def analyze_contract(
                 # 월세 패턴을 찾지 못했지만 해당없음도 아니면 전세로 추정
                 contract_details["contract_type"] = "전세"
                 contract_details["monthly_rent"] = "0"
+
+        # 잔금 추출 (보증금과 동일한 방식: 한글 우선, 숫자는 검증용)
+        balance_amount = None
+
+        # 1단계: 한글 금액 추출 시도
+        korean_balance_match = re.search(r"잔금[^0-9]*?금\s*([가-힣]+원?정?)", text)
+        if korean_balance_match:
+            korean_text = korean_balance_match.group(1)
+            parsed_balance = parse_korean_amount(korean_text)
+            if parsed_balance:
+                balance_amount = str(parsed_balance)
+                print(f"💳 잔금 (한글 파싱): {korean_text} → {balance_amount}원")
+                contract_details["balance"] = balance_amount
+
+        # 2단계: 한글 파싱 실패 시 괄호 안 숫자 추출
+        if not balance_amount:
+            balance_patterns = [
+                r"잔금[^0-9]*?\([₩\s\\]*([0-9,]+)\)",  # 괄호 안 숫자
+                r"잔금[:\s]*금\s*([0-9,]+)\s*원",
+                r"잔금[:\s]*([0-9,]+)\s*원",
+            ]
+            for pattern in balance_patterns:
+                match = re.search(pattern, text)
+                if match:
+                    balance_amount = match.group(1)
+                    print(f"💳 잔금 (숫자 추출): {balance_amount}원")
+                    contract_details["balance"] = balance_amount
+                    break
 
         # 특약사항 추출 (간단한 확인)
         special_match = re.search(r"특약(?:사항)?[:：\s]*([\s\S]{0,200})", text)
@@ -768,7 +883,28 @@ async def analyze_contract(
                 contract_details["deposit"] = vision_contract_result.get("deposit")
                 print(f"  💰 보증금 (GPT Vision, 정규식 결과 없어 폴백 사용): {vision_contract_result.get('deposit')}원")
             elif vision_contract_result.get("deposit"):
-                print(f"  💰 보증금 (GPT Vision): {vision_contract_result.get('deposit')}원 — 정규식 추출값({contract_details.get('deposit')}원)을 우선 사용해 무시함")
+                # 정규식 결과와 GPT Vision 결과 비교 (0 개수 오류 감지)
+                regex_deposit = contract_details.get('deposit', '').replace(',', '')
+                vision_deposit = vision_contract_result.get('deposit', '').replace(',', '')
+                if regex_deposit != vision_deposit:
+                    print(f"  ⚠️ 보증금 불일치 감지! 정규식: {contract_details.get('deposit')}원 vs GPT Vision: {vision_contract_result.get('deposit')}원")
+                    print(f"  → 정규식 추출값(한글 금액 우선 파싱)을 사용합니다.")
+                else:
+                    print(f"  ✅ 보증금 일치 확인: {contract_details.get('deposit')}원")
+
+            # 잔금도 동일하게 처리
+            if vision_contract_result.get("balance") and not contract_details.get("balance"):
+                contract_details["balance"] = vision_contract_result.get("balance")
+                print(f"  💳 잔금 (GPT Vision, 정규식 결과 없어 폴백 사용): {vision_contract_result.get('balance')}원")
+            elif vision_contract_result.get("balance"):
+                # 정규식 결과와 GPT Vision 결과 비교
+                regex_balance = contract_details.get('balance', '').replace(',', '')
+                vision_balance = vision_contract_result.get('balance', '').replace(',', '')
+                if regex_balance != vision_balance:
+                    print(f"  ⚠️ 잔금 불일치 감지! 정규식: {contract_details.get('balance')}원 vs GPT Vision: {vision_contract_result.get('balance')}원")
+                    print(f"  → 정규식 추출값(한글 금액 우선 파싱)을 사용합니다.")
+                else:
+                    print(f"  ✅ 잔금 일치 확인: {contract_details.get('balance')}원")
 
             if vision_contract_result.get("balance_date"):
                 contract_details["balance_date"] = vision_contract_result.get("balance_date")
