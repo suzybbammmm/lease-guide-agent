@@ -76,6 +76,7 @@ def parse_korean_amount(korean_text: str) -> Optional[int]:
     try:
         # "원", "정" 등 제거
         text = korean_text.replace('원', '').replace('정', '').replace(' ', '').strip()
+        print(f"    [한글파싱] 입력: '{korean_text}' → 정제: '{text}'")
 
         total = 0
         current = 0
@@ -85,6 +86,7 @@ def parse_korean_amount(korean_text: str) -> Optional[int]:
             # 숫자 확인
             if text[i] in korean_digits:
                 current = korean_digits[text[i]]
+                print(f"    [한글파싱] 숫자 '{text[i]}' → {current}")
                 i += 1
 
             # 단위 확인 (긴 것부터 매칭)
@@ -93,6 +95,7 @@ def parse_korean_amount(korean_text: str) -> Optional[int]:
                 if text[i:i+len(unit_str)] == unit_str:
                     if current == 0:
                         current = 1  # "만원", "억원" 처럼 숫자 없이 단위만 있는 경우
+                    print(f"    [한글파싱] 단위 '{unit_str}' ({unit_value}) → total += {current} * {unit_value} = {current * unit_value}")
                     total += current * unit_value
                     current = 0
                     i += len(unit_str)
@@ -103,8 +106,11 @@ def parse_korean_amount(korean_text: str) -> Optional[int]:
                 i += 1
 
         # 남은 current 값이 있으면 더함
+        if current > 0:
+            print(f"    [한글파싱] 남은 current: {current}")
         total += current
 
+        print(f"    [한글파싱] 최종 결과: {total}")
         return total if total > 0 else None
 
     except Exception as e:
@@ -732,29 +738,44 @@ async def analyze_contract(
         deposit_amount = None
 
         # 1단계: 한글 금액 추출 시도
-        korean_amount_match = re.search(r"보증금[^0-9]*?금\s*([가-힣]+원?정?)", text)
+        # "보증금 -> 금 오백만원정(₩ 5,000,000)" 또는 "보증금: 금 오백만원정(₩ 5,000,000)" 패턴
+        korean_amount_match = re.search(r"보증금[^\)]*?금\s*([가-힣]+)", text)
         if korean_amount_match:
             korean_text = korean_amount_match.group(1)
-            parsed_amount = parse_korean_amount(korean_text)
+            print(f"  [디버그] 한글 금액 매칭: '{korean_text}'")
+            # "원", "정" 등이 포함될 수 있으므로 정제
+            korean_text_clean = korean_text.replace('원', '').replace('정', '').strip()
+            print(f"  [디버그] 정제 후: '{korean_text_clean}'")
+            parsed_amount = parse_korean_amount(korean_text_clean)
+            print(f"  [디버그] 파싱 결과: {parsed_amount}")
             if parsed_amount:
-                deposit_amount = str(parsed_amount)
+                deposit_amount = str(parsed_amount)  # 쉼표 없는 순수 숫자
                 print(f"💰 보증금 (한글 파싱): {korean_text} → {deposit_amount}원")
                 contract_details["deposit"] = deposit_amount
+            else:
+                print(f"  [디버그] 한글 파싱 실패, 2단계로 진행")
+        else:
+            print(f"  [디버그] 한글 금액 패턴 매칭 실패, 2단계로 진행")
 
         # 2단계: 한글 파싱 실패 시 괄호 안 숫자 추출
         if not deposit_amount:
+            print(f"  [디버그] 2단계 숫자 패턴 매칭 시작...")
             deposit_patterns = [
-                r"보증금[^0-9]*?\([₩\s\\]*([0-9,]+)\)",  # 괄호 안 숫자 우선
+                r"보증금[^(]*\([₩\s\\]*([0-9,]+)\)",  # 괄호 안 숫자 우선 (₩ 5,000,000)
                 r"보증금[:\s]*금\s*([0-9,]+)\s*원",
                 r"보증금[:\s]*([0-9,]+)\s*원",
             ]
-            for pattern in deposit_patterns:
+            for i, pattern in enumerate(deposit_patterns):
                 match = re.search(pattern, text)
                 if match:
-                    deposit_amount = match.group(1)
-                    print(f"💰 보증금 (숫자 추출): {deposit_amount}원")
+                    print(f"  [디버그] 패턴 {i+1} 매칭 성공: '{match.group(1)}'")
+                    deposit_amount = match.group(1).replace(",", "")  # 쉼표 제거!
+                    print(f"💰 보증금 (숫자 추출): {match.group(1)} → {deposit_amount}원 (쉼표 제거)")
                     contract_details["deposit"] = deposit_amount
                     break
+
+            if not deposit_amount:
+                print(f"  [디버그] 모든 보증금 패턴 매칭 실패!")
 
         # 월세 추출 (개선: "해당 없음" 체크)
         if re.search(r"차임\s*\(월세\)\s*해당\s*없음", text):
@@ -786,29 +807,43 @@ async def analyze_contract(
         balance_amount = None
 
         # 1단계: 한글 금액 추출 시도
-        korean_balance_match = re.search(r"잔금[^0-9]*?금\s*([가-힣]+원?정?)", text)
+        korean_balance_match = re.search(r"잔금[^\)]*?금\s*([가-힣]+)", text)
         if korean_balance_match:
             korean_text = korean_balance_match.group(1)
-            parsed_balance = parse_korean_amount(korean_text)
+            print(f"  [디버그] 잔금 한글 매칭: '{korean_text}'")
+            # "원", "정" 등이 포함될 수 있으므로 정제
+            korean_text_clean = korean_text.replace('원', '').replace('정', '').strip()
+            print(f"  [디버그] 잔금 정제 후: '{korean_text_clean}'")
+            parsed_balance = parse_korean_amount(korean_text_clean)
+            print(f"  [디버그] 잔금 파싱 결과: {parsed_balance}")
             if parsed_balance:
-                balance_amount = str(parsed_balance)
+                balance_amount = str(parsed_balance)  # 쉼표 없는 순수 숫자
                 print(f"💳 잔금 (한글 파싱): {korean_text} → {balance_amount}원")
                 contract_details["balance"] = balance_amount
+            else:
+                print(f"  [디버그] 잔금 한글 파싱 실패, 2단계로 진행")
+        else:
+            print(f"  [디버그] 잔금 한글 패턴 매칭 실패, 2단계로 진행")
 
         # 2단계: 한글 파싱 실패 시 괄호 안 숫자 추출
         if not balance_amount:
+            print(f"  [디버그] 잔금 2단계 숫자 패턴 매칭 시작...")
             balance_patterns = [
-                r"잔금[^0-9]*?\([₩\s\\]*([0-9,]+)\)",  # 괄호 안 숫자
+                r"잔금[^(]*\([₩\s\\]*([0-9,]+)\)",  # 괄호 안 숫자 (₩ 4,000,000)
                 r"잔금[:\s]*금\s*([0-9,]+)\s*원",
                 r"잔금[:\s]*([0-9,]+)\s*원",
             ]
-            for pattern in balance_patterns:
+            for i, pattern in enumerate(balance_patterns):
                 match = re.search(pattern, text)
                 if match:
-                    balance_amount = match.group(1)
-                    print(f"💳 잔금 (숫자 추출): {balance_amount}원")
+                    print(f"  [디버그] 잔금 패턴 {i+1} 매칭 성공: '{match.group(1)}'")
+                    balance_amount = match.group(1).replace(",", "")  # 쉼표 제거!
+                    print(f"💳 잔금 (숫자 추출): {match.group(1)} → {balance_amount}원 (쉼표 제거)")
                     contract_details["balance"] = balance_amount
                     break
+
+            if not balance_amount:
+                print(f"  [디버그] 모든 잔금 패턴 매칭 실패!")
 
         # 특약사항 추출 (간단한 확인)
         special_match = re.search(r"특약(?:사항)?[:：\s]*([\s\S]{0,200})", text)
