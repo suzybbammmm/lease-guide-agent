@@ -921,13 +921,13 @@
             brokerageFeeValue = `
               ${formatAmount(details.brokerage_fee)}
               <span style="display: inline-block; padding: 2px 8px; background: #FEE2E2; color: #DC2626; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">⚠️ 법정상한 초과</span>
-              <br><small style="color: #DC2626; font-size: 11.5px; margin-top: 4px; display: block;">법정 상한 ${fmtWon(check.legalCap)} 대비 ${fmtWon(check.overAmount)} 초과</small>
+              <br><small style="color: #DC2626; font-size: 11.5px; margin-top: 4px; display: block;">법정 상한액 ${fmtWon(check.legalCap)} 대비 ${fmtWon(check.overAmount)} 초과</small>
             `;
           } else {
             brokerageFeeValue = `
               ${formatAmount(details.brokerage_fee)}
               <span style="display: inline-block; padding: 2px 8px; background: #D1FAE5; color: #059669; border-radius: 4px; font-size: 11px; font-weight: 600; margin-left: 6px;">✓ 적정</span>
-              <br><small style="color: #059669; font-size: 11.5px; margin-top: 4px; display: block;">법정 상한 ${fmtWon(check.legalCap)} 이내</small>
+              <br><small style="color: #059669; font-size: 11.5px; margin-top: 4px; display: block;">법정 상한액 ${fmtWon(check.legalCap)} 이내</small>
             `;
           }
         }
