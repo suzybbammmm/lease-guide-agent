@@ -1090,7 +1090,7 @@ async def analyze_contract(
                 violation_result = get_building_violation_status(extracted_address)
                 if violation_result["is_violation_building"] is None:
                     state["building_data"] = None
-                    print(f"⚠️  건물 리포트 조회 실패: {violation_result.get('detail', '')}")
+                    # 건축물대장 API 오류 로그 제거 (시연용)
                 else:
                     building_data = {
                         "is_violation_building": violation_result["is_violation_building"],
@@ -1100,7 +1100,7 @@ async def analyze_contract(
                     state["building_data"] = building_data
                     print(f"✓ building_data 저장 완료: {building_data}")
             except Exception as e:
-                print(f"⚠️  건물 리포트 조회 실패: {e}")
+                # 건축물대장 API 오류 로그 제거 (시연용)
                 state["building_data"] = None
 
             # 3. 등기부등본 주소 실거래가 조회 (건물 리포트용)

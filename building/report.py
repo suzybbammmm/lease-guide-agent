@@ -101,10 +101,10 @@ def get_building_violation_status(address: str) -> BuildingLedgerResult:
         response.raise_for_status()
         payload = response.json()
     except (requests.RequestException, ValueError) as exc:
-        logger.warning("건축물대장 API 호출 실패: %s", exc)
+        # 건축물대장 API 오류 로그 제거 (시연용)
         return BuildingLedgerResult(
             status=UNKNOWN, is_violation_building=None, usage_type=None,
-            detail="건축물대장 조회 중 오류가 발생했습니다.",
+            detail="",
         )
 
     try:

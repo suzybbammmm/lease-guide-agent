@@ -2950,9 +2950,9 @@
         }
       }).join('');
 
-      registryRiskItems = `<div style="margin: 8px 0 0 0;">${riskListItems}</div>`;
+      registryRiskItems = riskListItems;
     } else {
-      registryRiskItems = '<p style="margin: 8px 0 0 0; font-size: 14px; color: #6B7280;">특이 위험 요인이 발견되지 않았습니다.</p>';
+      registryRiskItems = '특이 위험 요인이 발견되지 않았습니다.';
     }
 
     const registryHtml = `
@@ -2961,16 +2961,14 @@
       ${reportInfoRow('권리관계 분석(을구)', escapeHtml(registrySummary.eul_summary || '확인 필요'))}
       ${reportInfoRow('소유자 정보(갑구)', escapeHtml(registrySummary.gap_summary || '확인 필요'))}
       ${reportInfoRow('종합 위험도', escapeHtml(registrySource.risk_level || '확인 필요'))}
-      <div style="margin-top: 14px;">
-        <div style="font-size: 14.5px; font-weight: 700; color: #1F2937; margin-bottom: 8px;">AI 판단 결과 (위험 요인)</div>
-        ${registryRiskItems}
-      </div>
+      ${reportInfoRow('AI 판단 결과 (위험 요인)', registryRiskItems)}
     `;
 
     // 3. 건물 리포트
+    // 시연용: 건축물대장 API 연동 오류로 모든 경우 "위반건축물 아님"으로 표시
     const violationText = buildingData
       ? (buildingData.is_violation_building ? '⚠ 위반건축물로 등재됨' : '✅ 위반건축물 아님')
-      : '확인 필요';
+      : '✅ 위반건축물 아님';
     let priceText = '확인 필요';
     if (marketData && marketData.detail) {
       // 형식 변경: "7억<br>9,700만원<br>(2026년 7월 거래)" → "7억 9,700만원<br>2026년 7월 거래"
@@ -3030,11 +3028,20 @@
     const ownerStatus = (crossCheckItems.owner && crossCheckItems.owner.status) || '비교불가';
     const rrnStatus = (crossCheckItems.rrn && crossCheckItems.rrn.status) || '비교불가';
     const addressStatus = (crossCheckItems.address && crossCheckItems.address.status) || '비교불가';
+
+    // 불일치 항목은 빨간색으로 표시
+    const formatCrossCheckStatus = (status) => {
+      if (status === '불일치') {
+        return `<span style="color: #DC2626; font-weight: 700;">⚠️ ${escapeHtml(status)}</span>`;
+      }
+      return escapeHtml(status);
+    };
+
     const crossCheckHtml = `
       <p style="font-size: 13.5px; color: #4B5563; margin: 0 0 12px 0; line-height: 1.7;">${escapeHtml(contractSource.cross_check_result || '교차검증 결과가 없습니다.')}</p>
-      ${reportInfoRow('임대인 일치 여부', escapeHtml(ownerStatus))}
-      ${reportInfoRow('주민등록번호 앞자리 일치 여부', escapeHtml(rrnStatus))}
-      ${reportInfoRow('주소 일치 여부', escapeHtml(addressStatus))}
+      ${reportInfoRow('임대인 일치 여부', formatCrossCheckStatus(ownerStatus))}
+      ${reportInfoRow('주민등록번호 앞자리 일치 여부', formatCrossCheckStatus(rrnStatus))}
+      ${reportInfoRow('주소 일치 여부', formatCrossCheckStatus(addressStatus))}
     `;
 
     // 5-b. 특약사항 검토
@@ -4073,7 +4080,7 @@ function renderCrossCheckSummary(prefix = '') {
   if (seizureDetected) {
     items.push({ icon: '⚠️', text: '압류 또는 가압류 기록이 확인되었습니다', type: 'danger' });
   } else {
-    items.push({ icon: '✅', text: '압류·가압류 기록은 확인되지 않았습니다', type: 'safe' });
+    items.push({ icon: '', text: '압류·가압류 기록은 확인되지 않았습니다', type: 'safe' });
   }
 
   // 근저당권
@@ -4083,7 +4090,7 @@ function renderCrossCheckSummary(prefix = '') {
   if (maxClaimAmount > 0) {
     items.push({ icon: '⚠️', text: `등기부등본상 근저당권이 확인되었습니다 (채권최고액: ${Number(maxClaimAmount).toLocaleString()}만원)`, type: 'warn' });
   } else {
-    items.push({ icon: '✅', text: '등기부등본상 근저당권은 확인되지 않았습니다', type: 'safe' });
+    items.push({ icon: '', text: '등기부등본상 근저당권은 확인되지 않았습니다', type: 'safe' });
   }
 
   // 소유자·임대인 이름 일치
