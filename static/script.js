@@ -3314,12 +3314,19 @@
       riskPercentageEl.textContent = hasRiskRatio ? riskNum.toFixed(1) + "%" : "--";
     }
     if (riskBarIndicatorEl) {
-      // 100% 이상일 때는 화살표가 잘리지 않도록 calc(100% - 4px) 사용
-      const clampedRisk = hasRiskRatio ? Math.min(Math.max(riskNum, 0), 100) : 0;
-      if (clampedRisk >= 100) {
-        riskBarIndicatorEl.style.left = "calc(100% - 4px)";
+      // 100% 이상일 때는 화살표를 100% 위치에 고정하여 사용자가 볼 수 있도록 함
+      if (hasRiskRatio) {
+        if (riskNum >= 100) {
+          // 100% 이상일 때는 게이지 오른쪽 끝(100%)에 표시
+          riskBarIndicatorEl.style.left = "100%";
+        } else {
+          // 0~100% 사이일 때는 해당 위치에 표시
+          const clampedRisk = Math.max(riskNum, 0);
+          riskBarIndicatorEl.style.left = clampedRisk + "%";
+        }
       } else {
-        riskBarIndicatorEl.style.left = clampedRisk + "%";
+        // 데이터가 없을 때는 0%에 표시
+        riskBarIndicatorEl.style.left = "0%";
       }
     }
     if (riskBadgeEl) {
