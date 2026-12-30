@@ -147,7 +147,7 @@ python -m uvicorn main:app --reload
 - 웹 화면: <http://localhost:8000>
 - API 문서: <http://localhost:8000/docs>
 - 환경변수·데이터 준비·문제 해결: [SETUP.md](docs/SETUP.md)
-- 실행 후 확인 항목: [INTEGRATION_TEST.md](INTEGRATION_TEST.md)
+- 실행 후 확인 항목: [검증 안내](docs/VERIFICATION.md)
 
 ## 프로젝트 구조
 
@@ -162,7 +162,7 @@ lease-guide-agent/
 ├── static/               # 웹 화면·스타일·브라우저 리포트
 ├── data/docs/            # 검색에 사용하는 참고 문서
 ├── tests/                # 상태·일정·그래프 관련 검증 스크립트
-└── docs/                 # 환경 설정·캡처 가이드·이전 작업 기록
+└── docs/                 # 환경 설정·검증 안내·RAG 자료·실행 화면
 ```
 
 ## 구현 범위와 개선 과제
@@ -180,4 +180,4 @@ lease-guide-agent/
 
 법령·제도 안내는 저장된 참고 문서를 사용하므로 최신성 확인이 필요합니다. 이 프로젝트는 계약 검토를 돕는 학습용 MVP입니다.
 
-문서 관리: [실행 화면 캡처 가이드](docs/SCREENSHOTS.md) · [이전 UI 작업 기록](docs/archive/IMPLEMENTATION_SUMMARY.md)
+문서: [환경 설정](docs/SETUP.md) · [검증 안내](docs/VERIFICATION.md) · [RAG 자료](docs/RAG_SOURCES.md) · [개발 컨텍스트](CLAUDE.md)

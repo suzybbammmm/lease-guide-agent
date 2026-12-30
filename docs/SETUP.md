@@ -87,4 +87,6 @@ python -m uvicorn main:app --reload
 
 검증에는 가상 인물·가상 계약정보로 만든 PDF를 사용하세요. 업로드 문서가 OCR·OpenAI 처리 경로로 전달되고, 코드의 디버그 로그에 추출 내용이 출력됩니다.
 
+실행 후에는 [검증 안내](VERIFICATION.md)의 절차로 기능을 확인합니다.
+
 [README로 돌아가기](../README.md)
