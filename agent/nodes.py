@@ -1,4 +1,4 @@
-# [NODES] B담당. C의 question_node.py는 이 파일과 독립. state.py 건드리지 않음.
+# 계약 문서 분석·요약·비교·가이드 노드.
 #
 # 참고: calculate_jeonse_ratio()/calculate_risk_ratio()는 CLAUDE.md v3 기준으로
 # 사용자 입력 시세를 완전히 제거하고, market_service.py가 조회해 캐시한 동일한

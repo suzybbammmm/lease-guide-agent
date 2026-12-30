@@ -4,7 +4,7 @@
 
 계약할래말래는 사회초년생의 전세 계약 검토를 돕는 Python 웹 프로젝트다. 등기부등본·계약서에서 정보를 추출하고, 주요 항목·특약·문서 간 일치 여부와 후속 확인사항을 안내한다.
 
-사용자용 소개는 [README.md](README.md), 설정은 [docs/SETUP.md](docs/SETUP.md), 확인 절차는 [docs/VERIFICATION.md](docs/VERIFICATION.md)를 참고한다.
+사용자용 소개는 [README.md](README.md), 실행·검증은 [docs/SETUP.md](docs/SETUP.md)를 참고한다.
 
 ## 버전 확인
 
@@ -26,7 +26,7 @@
 | `schedule/` | 계약 후 일정 계산 |
 | `static/` | HTML·CSS·JavaScript 웹 화면 |
 | `data/docs/`, `data/contract_guide.md` | 코드에서 사용하는 참고 문서 |
-| `tests/` | 상태·일정·그래프 관련 검증 스크립트 |
+| `tests/`, `samples/` | 검증 스크립트와 필요한 PDF 샘플 |
 | `docs/` | 설정, 검증 안내, RAG 출처, 실행 화면 |
 
 ## 실행·검증

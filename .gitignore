@@ -59,3 +59,7 @@ faiss_index/
 !docs/images/*.png
 !docs/images/*.jpg
 !docs/images/*.jpeg
+
+# Runtime uploads and logs
+uploads/
+*.log

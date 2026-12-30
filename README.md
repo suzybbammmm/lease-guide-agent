@@ -6,7 +6,7 @@
 
 `OCR + Vision` · `RAG` · `LangGraph` · `FastAPI`
 
-> 이 페이지의 기능 설명과 실행 화면은 [시연 버전 코드](https://github.com/suzybbammmm/lease-guide-agent/tree/eebaad8)를 기준으로 정리했습니다. `main`에는 포트폴리오 문서와 이미지를 반영했으며, 실행 시 아래 안내에 따라 시연 버전을 사용합니다.
+> 기능 설명·화면은 [시연 버전 `eebaad8`](https://github.com/suzybbammmm/lease-guide-agent/tree/eebaad8) 기준입니다. `main`에는 문서·이미지를 반영했으며, 시연 버전 실행은 아래 안내를 따릅니다.
 
 | 프로젝트 | 내용 |
 | --- | --- |
@@ -25,8 +25,6 @@
 
 처음 집을 계약할 때는 등기부등본의 권리관계, 계약서의 특약, 계약 후 신고 일정을 함께 이해하기 어렵습니다. 계약할래말래는 **문서에서 정보를 추출하고 → 서로 비교하고 → 확인할 사항을 쉬운 말로 안내하는 흐름**을 제공합니다.
 
-5일간의 개발에서는 전세 중심으로 범위를 정하고, 문서 인식·검토·질의응답을 하나의 웹 서비스로 연결하는 데 집중했습니다.
-
 ## 핵심 기능
 
 | 기능 | 사용자가 확인할 수 있는 내용 | 구현 방식 |
@@ -42,8 +40,6 @@
 
 **등기부등본 업로드 → 인식 결과·건물 정보 확인 → 계약서 업로드 → 특약·교차검증·최종 분석 → 계약 후 일정·리포트**
 
-Q&A 화면에서는 계약 관련 질문을 별도로 입력할 수 있습니다.
-
 ### 전세가율·위험비율 계산
 
 계약서에서 추출한 보증금과 조회한 거래금액을 사용해 비율과 계산 근거를 보여줍니다. 아래 샘플은 보증금 500만원, 조회 거래금액 1억 7,300만원을 사용한 결과입니다.
@@ -58,8 +54,6 @@ Q&A 화면에서는 계약 관련 질문을 별도로 입력할 수 있습니다
 ![보증보험 가입예상과 확인된 내용 및 추가 확인사항](docs/images/insurance-estimate.png)
 
 </details>
-
-각 이미지는 제공된 시연 화면이며, 비율 등급과 가입예상은 해당 샘플에 대한 프로젝트의 참고용 출력입니다.
 
 ## 시스템 구조
 
@@ -101,21 +95,15 @@ flowchart TD
 
 ## RAG 지식베이스
 
-[문서 로더](rag/loader.py)는 `data/docs/`의 Markdown 11개를 읽어 FAISS 인덱스를 구성합니다. 아래는 제공된 **RAG 지식베이스 폴더와 내용을 대조해 대응을 확인한 자료**입니다. PDF는 준비 자료이며, 실행 시에는 저장소에 정리된 Markdown을 사용합니다.
+[문서 로더](rag/loader.py)는 `data/docs/`의 **Markdown 11개**를 FAISS 인덱스로 만듭니다. 원본 PDF를 직접 검색하지 않습니다.
 
-| 참고 자료 | 저장소에 반영된 내용 | 사용 경로 |
-| --- | --- | --- |
-| 주택임대차보호법 · 시행령 | [보호법](data/docs/law/housing_lease_protection_act.md), [시행령](data/docs/law/housing_lease_protection_act_decree.md) | `law` 검색 후보 |
-| 민법 임대차 조항 | [임대차 관련 조항](data/docs/law/civil_code_lease.md) | `law` 검색 후보 |
-| 민간임대주택에 관한 특별법 시행규칙 | [관련 조항 발췌](data/docs/law/private_rental_housing_act_excerpt.md) | `law` 검색 후보 |
-| 한국부동산원 2025 임대차분쟁 조정사례집 | [수선·원상회복](data/docs/cases/dispute_repair_and_restoration.md), [갱신·해지](data/docs/cases/dispute_lease_renewal.md) | `law` 검색 후보 |
-| HUG 전세피해지원 상담사례집 | [상담 사례](data/docs/cases/hug_counsel_cases.md) | `law` 검색 후보 |
-| HF 일반전세지킴보증 · HUG 전세보증금반환보증 | [HF 안내](data/docs/guarantee/hf_guarantee_insurance.md), [HUG 안내](data/docs/guarantee/hug_guarantee_insurance.md) | `law` 검색 후보 |
-| 전세 계약, 두렵지 않아요 — 전세 사기 예방 A to Z | [계약 가이드](data/contract_guide.md) | 별도 파일 파싱; FAISS 입력에서 제외 |
+| 입력 | 역할 |
+| --- | --- |
+| 법령·분쟁 사례·HF/HUG 보증 안내 9개 (`law`) | 수선책임·계약갱신 관련 Q&A의 검색 후보 |
+| 표준계약서 1개 (`standard`) | 계약서 특약 비교 |
+| 용어사전 1개 (`glossary`) | 인덱스 입력 및 원본 파싱을 통한 용어 풀이 |
 
-법률 Q&A는 수선책임·계약갱신 키워드에 해당하는 질문에서 `law` 문서를 검색합니다. 문서가 검색 후보에 포함되는 것과 개별 답변에서 근거로 선택되는 것은 다릅니다. **보증보험 가입예상 등급은 RAG가 아닌 규칙 기반 함수**에서 계산합니다.
-
-표준계약서 비교용 `standard` 문서 1개와 용어 풀이용 `glossary` 문서 1개도 현재 코드에서 사용합니다. 다만 제공된 폴더의 원본과 출처 대응이 확인되지 않아 위 목록에서는 구분했습니다. [전체 입력 문서와 코드 사용 경로](docs/RAG_SOURCES.md)에서 확인할 수 있습니다.
+`data/contract_guide.md`는 별도 파싱하는 계약 후 가이드입니다. 보증보험 가입예상 등급은 규칙 기반으로 계산합니다. **[자료별 출처·실제 입력 파일·사용 경로](docs/RAG_SOURCES.md)**에서 세부 내용을 확인할 수 있습니다.
 
 ## 기술 스택
 
@@ -146,8 +134,7 @@ python -m uvicorn main:app --reload
 
 - 웹 화면: <http://localhost:8000>
 - API 문서: <http://localhost:8000/docs>
-- 환경변수·데이터 준비·문제 해결: [SETUP.md](docs/SETUP.md)
-- 실행 후 확인 항목: [검증 안내](docs/VERIFICATION.md)
+- 환경변수·데이터·검증·문제 해결: [SETUP.md](docs/SETUP.md)
 
 ## 프로젝트 구조
 
@@ -161,13 +148,13 @@ lease-guide-agent/
 ├── schedule/             # 계약 후 일정 계산
 ├── static/               # 웹 화면·스타일·브라우저 리포트
 ├── data/docs/            # 검색에 사용하는 참고 문서
-├── tests/                # 상태·일정·그래프 관련 검증 스크립트
-└── docs/                 # 환경 설정·검증 안내·RAG 자료·실행 화면
+├── tests/ · samples/     # 검증 스크립트와 PDF 샘플
+└── docs/                 # 실행·검증 안내, RAG 출처, 실행 화면
 ```
 
 ## 구현 범위와 개선 과제
 
-현재 저장소의 구현을 기준으로 작성했으며, OCR·RAG 정확도나 처리시간에 대한 정량 평가 결과는 아직 없습니다.
+시연 버전의 구현 범위입니다. OCR·RAG 정확도나 처리시간에 대한 정량 평가 결과는 아직 없습니다.
 
 | 현재 범위·제약 | 개선 방향 |
 | --- | --- |
@@ -180,4 +167,4 @@ lease-guide-agent/
 
 법령·제도 안내는 저장된 참고 문서를 사용하므로 최신성 확인이 필요합니다. 이 프로젝트는 계약 검토를 돕는 학습용 MVP입니다.
 
-문서: [환경 설정](docs/SETUP.md) · [검증 안내](docs/VERIFICATION.md) · [RAG 자료](docs/RAG_SOURCES.md) · [개발 컨텍스트](CLAUDE.md)
+문서: [실행·검증](docs/SETUP.md) · [RAG 출처](docs/RAG_SOURCES.md) · [개발 컨텍스트](CLAUDE.md)
