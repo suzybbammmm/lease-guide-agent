@@ -55,3 +55,7 @@ output/
 Thumbs.db
 
 faiss_index/
+# Portfolio screenshots
+!docs/images/*.png
+!docs/images/*.jpg
+!docs/images/*.jpeg
